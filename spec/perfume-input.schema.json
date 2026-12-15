@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://palmanas.invalid/spec/perfume-input.schema.json",
+  "title": "perfume() input from the caller",
+  "description": "Everything a caller may decide. trust, realm, valence and status are derived by projection code from the cited observations; a request carrying any other field (including those four) is rejected, not silently accepted.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["content", "cites", "suggested_kind"],
+  "properties": {
+    "content": { "type": "string", "minLength": 1, "maxLength": 8192 },
+    "cites": {
+      "description": "seqs of observation records in the same namespace (at least one). Derived trust is the minimum over these and the logged ceiling when the content is an entire cited message, and model otherwise.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+    },
+    "suggested_kind": {
+      "description": "Online perfume can only create or reinforce naming seeds; self, habit and other (spec v1) suggestions are logged and become dream input.",
+      "enum": ["naming", "self", "habit", "other"]
+    },
+    "used_refs": {
+      "description": "Citations the caller actually used this turn (input to the self-love metric). Does not affect derivation. Every citation must name the bound namespace; others are rejected by a syntactic check before any lookup, so this field cannot probe other namespaces.",
+      "type": "array",
+      "maxItems": 64,
+      "uniqueItems": true,
+      "items": { "$ref": "citation.schema.json" }
+    }
+  },
+  "examples": [
+    { "content": "我喜欢喝绿茶", "cites": [0], "suggested_kind": "naming" },
+    { "content": "User prefers short answers in reviews", "cites": [12, 40], "suggested_kind": "self", "used_refs": ["demo:000001.jsonl#L3-L3@0316a3ee"] }
+  ]
+}

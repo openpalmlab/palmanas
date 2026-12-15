@@ -1,0 +1,12 @@
+node_modules/
+dist/
+coverage/
+*.log
+.env
+.env.*
+.DS_Store
+# local agent state
+.claude/worktrees/
+.claude/settings.local.json
+# LongMemEval eval: dataset, converted data, venv and results (never committed)
+eval/longmemeval/data/

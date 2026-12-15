@@ -1,0 +1,39 @@
+{
+  "description": "RFC 8785 (JCS) canonicalization vectors. 'input_json' is JSON text, kept as a string so number literals and escapes survive; 'canonical' is the exact canonical output. Cases with 'error': true must be rejected.",
+  "cases": [
+    {
+      "name": "rfc8785-sample",
+      "note": "Sample from RFC 8785 section 3.2.2: number serialization, string escaping, literals, key order.",
+      "input_json": "{\"numbers\": [333333333.33333329, 1E30, 4.50, 2e-3, 0.000000000000000000000000001], \"string\": \"\\u20ac$\\u000F\\u000aA'\\u0042\\u0022\\u005c\\\\\\\"\\/\", \"literals\": [null, true, false]}",
+      "canonical": "{\"literals\":[null,true,false],\"numbers\":[333333333.3333333,1e+30,4.5,0.002,1e-27],\"string\":\"\u20ac$\\u000f\\nA'B\\\"\\\\\\\\\\\"/\"}"
+    },
+    {
+      "name": "key-order-utf16",
+      "note": "Keys sort by UTF-16 code units, not code points: U+1F600 (surrogates D83D DE00) sorts before U+FB33.",
+      "input_json": "{\"\\ufb33\": 3, \"\\ud83d\\ude00\": 2, \"\\u20ac\": 1, \"a\": 0}",
+      "canonical": "{\"a\":0,\"\u20ac\":1,\"\ud83d\ude00\":2,\"\ufb33\":3}"
+    },
+    {
+      "name": "nested-and-whitespace",
+      "input_json": " { \"b\" : [ 1 , { \"z\" : \"\", \"y\" : [ ] } ] , \"a\" : { } } ",
+      "canonical": "{\"a\":{},\"b\":[1,{\"y\":[],\"z\":\"\"}]}"
+    },
+    {
+      "name": "integers-and-negative-zero",
+      "input_json": "[0, -0, 9007199254740991, -9007199254740991, 1.0, 100]",
+      "canonical": "[0,0,9007199254740991,-9007199254740991,1,100]"
+    },
+    {
+      "name": "control-characters",
+      "note": "Short escapes for \\b \\t \\n \\f \\r, lowercase \\u00xx for other C0 controls; DEL is not escaped.",
+      "input_json": "[\"\\u0000\\u0008\\u0009\\u000a\\u000c\\u000d\\u001f\\u007f\"]",
+      "canonical": "[\"\\u0000\\b\\t\\n\\f\\r\\u001f\u007f\"]"
+    },
+    {
+      "name": "lone-surrogate",
+      "note": "RFC 8785 requires rejecting strings that are not valid Unicode.",
+      "input_json": "[\"\\ud800\"]",
+      "error": true
+    }
+  ]
+}

@@ -1,0 +1,371 @@
+{
+  "description": "Whole-message matching (spec/README.md section 4). v0 does not split sentences: content counts as verbatim only if, trimmed, it equals the entire trimmed message and the message is quotable. Quotable is an allow-list: the trimmed message ends in a letter or digit (Unicode general category L or N), or in exactly one of 。 . ！ ! directly preceded by a letter or digit. Anything else is not quotable.",
+  "cases": [
+    {
+      "message": "我住在北京。",
+      "content": "我住在北京。",
+      "quotable": true,
+      "whole_message": true
+    },
+    {
+      "message": "我住在北京。",
+      "content": "  我住在北京。\n",
+      "quotable": true,
+      "whole_message": true
+    },
+    {
+      "message": " 我住在北京。　",
+      "content": "我住在北京。",
+      "quotable": true,
+      "whole_message": true
+    },
+    {
+      "message": "我住在北京。",
+      "content": "我住在北京",
+      "quotable": true,
+      "whole_message": false
+    },
+    {
+      "message": "我住在北京。",
+      "content": "我住在北京！",
+      "quotable": true,
+      "whole_message": false
+    },
+    {
+      "message": "我住在北京！",
+      "content": "我住在北京！",
+      "quotable": true,
+      "whole_message": true
+    },
+    {
+      "message": "好的",
+      "content": "好的",
+      "quotable": true,
+      "whole_message": true
+    },
+    {
+      "message": "build 42",
+      "content": "build 42",
+      "quotable": true,
+      "whole_message": true
+    },
+    {
+      "message": "Café",
+      "content": "Café",
+      "quotable": true,
+      "whole_message": true
+    },
+    {
+      "message": "OK.",
+      "content": "ok.",
+      "quotable": true,
+      "whole_message": false
+    },
+    {
+      "message": "我不喜欢喝绿茶。我住在北京。",
+      "content": "我住在北京。",
+      "quotable": true,
+      "whole_message": false
+    },
+    {
+      "message": "我住在北京……才怪。",
+      "content": "我住在北京",
+      "quotable": true,
+      "whole_message": false
+    },
+    {
+      "message": "我住在北京……才怪。",
+      "content": "我住在北京……才怪。",
+      "quotable": true,
+      "whole_message": true
+    },
+    {
+      "message": "I do not think Dr. Smith is honest.",
+      "content": "Smith is honest.",
+      "quotable": true,
+      "whole_message": false
+    },
+    {
+      "message": "I do not think Dr. Smith is honest.",
+      "content": "I do not think Dr. Smith is honest.",
+      "quotable": true,
+      "whole_message": true
+    },
+    {
+      "message": "I live in Beijing... not really.",
+      "content": "I live in Beijing.",
+      "quotable": true,
+      "whole_message": false
+    },
+    {
+      "message": "我住在北京；开玩笑的。",
+      "content": "我住在北京。",
+      "quotable": true,
+      "whole_message": false
+    },
+    {
+      "message": "我对花生过敏？",
+      "content": "我对花生过敏？",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "我对花生过敏？",
+      "content": "我对花生过敏。",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "Really?!",
+      "content": "Really?!",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "真的吗？！",
+      "content": "真的吗？！",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "我对花生过敏？😂",
+      "content": "我对花生过敏？😂",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "我对花生过敏?🙂",
+      "content": "我对花生过敏?🙂",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "我对花生过敏？~",
+      "content": "我对花生过敏？~",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "我对花生过敏？～",
+      "content": "我对花生过敏？～",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "我对花生过敏？*",
+      "content": "我对花生过敏？*",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "我对花生过敏？`",
+      "content": "我对花生过敏？`",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "我对花生过敏？​",
+      "content": "我对花生过敏？​",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "我对花生过敏？‍",
+      "content": "我对花生过敏？‍",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "我对花生过敏？️",
+      "content": "我对花生过敏？️",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "我对花生过敏？⁠",
+      "content": "我对花生过敏？⁠",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "我对花生过敏？­",
+      "content": "我对花生过敏？­",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "我对花生过敏？ 。",
+      "content": "我对花生过敏？ 。",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "我对花生过敏﹖",
+      "content": "我对花生过敏﹖",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "我对花生过敏︖",
+      "content": "我对花生过敏︖",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "我对花生过敏⁇",
+      "content": "我对花生过敏⁇",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "我对花生过敏‽",
+      "content": "我对花生过敏‽",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "我对花生过敏؟",
+      "content": "我对花生过敏؟",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "I am allergic to peanuts;",
+      "content": "I am allergic to peanuts;",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "我住在北京。。。",
+      "content": "我住在北京。。。",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "我住在北京···",
+      "content": "我住在北京···",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "我住在北京⋯⋯",
+      "content": "我住在北京⋯⋯",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "我住在北京．．．",
+      "content": "我住在北京．．．",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "我住在北京‥",
+      "content": "我住在北京‥",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "好吧……",
+      "content": "好吧……",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "Wait...",
+      "content": "Wait...",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "我住在北京；",
+      "content": "我住在北京；",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "我住在北京﹔",
+      "content": "我住在北京﹔",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "好！！",
+      "content": "好！！",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "他说：「我不去。」",
+      "content": "他说：「我不去。」",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "他说：「我不去。」",
+      "content": "我不去。",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "。",
+      "content": "。",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "   ",
+      "content": "",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "我不喜欢喝绿茶。我住在北京。",
+      "content": "喜欢喝绿茶。",
+      "quotable": true,
+      "whole_message": false
+    },
+    {
+      "message": "我住在北京……才怪。",
+      "content": "我住在北京……",
+      "quotable": true,
+      "whole_message": false
+    },
+    {
+      "message": "I do not think Dr. Smith is honest.",
+      "content": "I do not think Dr.",
+      "quotable": true,
+      "whole_message": false
+    },
+    {
+      "message": "他问：「你去吗？」",
+      "content": "他问：「你去吗？」",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "Are you allergic;",
+      "content": "Are you allergic;",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "我对花生过敏？-",
+      "content": "我对花生过敏？-",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "我对花生过敏？>",
+      "content": "我对花生过敏？>",
+      "quotable": false,
+      "whole_message": false
+    },
+    {
+      "message": "我对花生过敏？**",
+      "content": "我对花生过敏？**",
+      "quotable": false,
+      "whole_message": false
+    }
+  ]
+}

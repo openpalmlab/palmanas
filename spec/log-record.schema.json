@@ -1,0 +1,619 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://palmanas.invalid/spec/log-record.schema.json",
+  "title": "Log record (one line of a segment file), schema_version 1 or 2",
+  "description": "A live record carries header, salt and payload. A purged record keeps only its header plus a tombstone. The payload shape is chosen by header.type. Lines are parsed with the strict reader (spec/README.md section 1) before this schema is applied. Rules a schema cannot express (hash values, seq continuity, ts monotonicity, same-namespace references, tombstone authorization, derivations, promotion) are in spec/README.md.",
+  "oneOf": [{ "$ref": "#/$defs/live" }, { "$ref": "#/$defs/tombstone" }],
+  "$defs": {
+    "hex64": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "uint": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+    "posint": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+    "seq": { "$ref": "#/$defs/uint" },
+    "seqList": { "type": "array", "items": { "$ref": "#/$defs/seq" }, "uniqueItems": true, "maxItems": 256 },
+    "ns": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" },
+    "ts": {
+      "description": "UTC, millisecond precision, fixed width.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\\.[0-9]{3}Z$"
+    },
+    "id": {
+      "description": "Opaque identifier (session, message, seed, batch, change).",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "fnId": {
+      "description": "Function, model, verifier or detector identifier with version, e.g. importance-v1@3.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}@[0-9]{1,9}$"
+    },
+    "score": {
+      "description": "Fractional quantities are stored as integer per-mille; log records contain no non-integer numbers.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000
+    },
+    "text": { "type": "string", "minLength": 1, "maxLength": 8192 },
+    "channel": { "enum": ["user", "tool", "file", "web", "model"] },
+    "kind": { "description": "other is added by spec v1 (spec/README.md section 11.4).", "enum": ["naming", "self", "habit", "other"] },
+    "quotes": {
+      "description": "seqs of typed user observations quoted as whole messages (spec/README.md section 4).",
+      "type": "array",
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/seq" }
+    },
+    "conditions": { "type": "array", "maxItems": 16, "items": { "$ref": "condition.schema.json" } },
+    "header": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "seq", "ts", "type", "ns", "payload_commit", "prev", "hash"],
+      "properties": {
+        "schema_version": { "enum": [1, 2] },
+        "seq": { "$ref": "#/$defs/seq" },
+        "ts": { "$ref": "#/$defs/ts" },
+        "type": { "enum": ["observation", "perfume", "trace", "retract", "check", "dream", "switch", "purge", "config"] },
+        "ns": { "$ref": "#/$defs/ns" },
+        "payload_commit": { "$ref": "#/$defs/hex64" },
+        "prev": { "oneOf": [{ "$ref": "#/$defs/hex64" }, { "type": "null" }] },
+        "hash": { "$ref": "#/$defs/hex64" }
+      }
+    },
+    "live": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["header", "salt", "payload"],
+      "properties": {
+        "header": { "$ref": "#/$defs/header" },
+        "salt": { "description": "16 random bytes, lowercase hex.", "type": "string", "pattern": "^[0-9a-f]{32}$" },
+        "payload": { "type": "object" }
+      },
+      "allOf": [
+        {
+          "description": "occurred_at exists only since schema_version 2 (spec/README.md section 12.1): a version-1 record must not carry it.",
+          "if": { "type": "object", "properties": { "header": { "type": "object", "properties": { "schema_version": { "const": 1 } } } } },
+          "then": { "properties": { "payload": { "type": "object", "properties": { "occurred_at": false } } } }
+        },
+        {
+          "if": { "type": "object", "properties": { "header": { "type": "object", "properties": { "type": { "const": "observation" } } } } },
+          "then": { "properties": { "payload": { "$ref": "#/$defs/observation" } } }
+        },
+        {
+          "if": { "type": "object", "properties": { "header": { "type": "object", "properties": { "type": { "const": "perfume" } } } } },
+          "then": { "properties": { "payload": { "$ref": "#/$defs/perfume" } } }
+        },
+        {
+          "if": { "type": "object", "properties": { "header": { "type": "object", "properties": { "type": { "const": "trace" } } } } },
+          "then": { "properties": { "payload": { "$ref": "#/$defs/trace" } } }
+        },
+        {
+          "if": { "type": "object", "properties": { "header": { "type": "object", "properties": { "type": { "const": "retract" } } } } },
+          "then": { "properties": { "payload": { "$ref": "#/$defs/retract" } } }
+        },
+        {
+          "if": { "type": "object", "properties": { "header": { "type": "object", "properties": { "type": { "const": "check" } } } } },
+          "then": { "properties": { "payload": { "$ref": "#/$defs/check" } } }
+        },
+        {
+          "if": { "type": "object", "properties": { "header": { "type": "object", "properties": { "type": { "const": "dream" } } } } },
+          "then": { "properties": { "payload": { "$ref": "#/$defs/dream" } } }
+        },
+        {
+          "if": { "type": "object", "properties": { "header": { "type": "object", "properties": { "type": { "const": "switch" } } } } },
+          "then": { "properties": { "payload": { "$ref": "#/$defs/switch" } } }
+        },
+        {
+          "if": { "type": "object", "properties": { "header": { "type": "object", "properties": { "type": { "const": "purge" } } } } },
+          "then": { "properties": { "payload": { "$ref": "#/$defs/purge" } } }
+        },
+        {
+          "if": { "type": "object", "properties": { "header": { "type": "object", "properties": { "type": { "const": "config" } } } } },
+          "then": { "properties": { "payload": { "$ref": "#/$defs/config" } } }
+        }
+      ]
+    },
+    "tombstone": {
+      "description": "Valid only if a later live purge record names this seq in targets or cascade and this record's type is purgeable; otherwise verify reports unauthorized_tombstone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["header", "purged"],
+      "properties": {
+        "header": { "$ref": "#/$defs/header" },
+        "purged": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["by"],
+          "properties": {
+            "by": { "description": "seq of the purge record that removed this payload and salt.", "$ref": "#/$defs/seq" }
+          }
+        }
+      }
+    },
+    "observation": {
+      "description": "Written only by host-side sense adapters from the host's own session record, never through the agent-facing API and never relayed by the agent. Content is stored verbatim.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "session", "content"],
+      "properties": {
+        "channel": {
+          "description": "Classified by where the content originated, not by transport: a web page fetched by a tool is channel web.",
+          "$ref": "#/$defs/channel"
+        },
+        "input_mode": {
+          "description": "Adapter-filled, meaningful for channel user. Absent means unknown. Only typed counts as user-trust evidence.",
+          "enum": ["typed", "pasted", "forwarded", "attachment", "unknown"]
+        },
+        "session": { "$ref": "#/$defs/id" },
+        "message_id": {
+          "description": "Channel-level message id; required for channel user (used by the independence rule).",
+          "$ref": "#/$defs/id"
+        },
+        "reply_to": {
+          "description": "seq of the host check record (confirm_request) this user message directly replies to, set only by the structure of the host UI (where the user answered), never inferred from the content.",
+          "$ref": "#/$defs/seq"
+        },
+        "occurred_at": {
+          "description": "schema_version 2 only (spec/README.md section 12.1): when the content was produced at its source, UTC, filled by the host's sense adapter from the source's metadata, never inferred from the content. Not later than the header ts: the writer refuses a later value, verify reports bad_occurred_at and replay treats it as absent.",
+          "$ref": "#/$defs/ts"
+        },
+        "source": {
+          "description": "Tool name, URL or repository-relative file path the content came from.",
+          "type": "string",
+          "maxLength": 2048
+        },
+        "content": { "type": "string", "minLength": 1, "maxLength": 65536 }
+      },
+      "if": { "type": "object", "properties": { "channel": { "const": "user" } } },
+      "then": { "required": ["message_id"], "properties": { "message_id": { "$ref": "#/$defs/id" } } }
+    },
+    "perfume": {
+      "description": "Stores what replay cannot recompute: the caller input verbatim, the activity with its host-known sources, and outputs of non-replayable computations. Derived fields (trust, realm, valence, status) and the effect on seeds are NOT stored; replay recomputes them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["input", "activity", "computed"],
+      "properties": {
+        "input": { "$ref": "perfume-input.schema.json" },
+        "activity": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "session", "ceiling"],
+          "properties": {
+            "kind": { "enum": ["turn", "tool_call"] },
+            "session": { "$ref": "#/$defs/id" },
+            "ceiling": {
+              "description": "Trust ceiling computed by the host when the perfume was written: the lowest trust over every input in context (sources or the whole session, recalled seeds, source_floor); any input whose trust cannot be derived counts as model. Replay reads it and never recomputes it.",
+              "$ref": "#/$defs/channel"
+            },
+            "recalled": {
+              "description": "Host-filled: ids of seeds that recall returned into the agent's context; their trust at write time is part of the ceiling. Absent means not reported, and the ceiling is then model; an empty list means none.",
+              "type": "array",
+              "maxItems": 256,
+              "uniqueItems": true,
+              "items": { "$ref": "#/$defs/id" }
+            },
+            "sources": {
+              "description": "Host-filled, never caller-supplied: seqs of every observation in the agent's context window when perfume was called. Absent means not reported: the ceiling is then every observation of the session so far.",
+              "$ref": "#/$defs/seqList"
+            },
+            "sources_truncated": {
+              "description": "true when the context held more observations than sources can list; source_floor then carries the lowest effective trust over all of them.",
+              "const": true
+            },
+            "source_floor": {
+              "description": "Lowest trust of context the host cannot list: the unlisted rest of a truncated context, or the inputs behind a compression summary.",
+              "$ref": "#/$defs/channel"
+            }
+          },
+          "dependentRequired": { "sources_truncated": ["source_floor", "sources"] }
+        },
+        "computed": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["importance", "importance_fn"],
+          "properties": {
+            "importance": { "$ref": "#/$defs/score" },
+            "importance_fn": { "$ref": "#/$defs/fnId" },
+            "contradicts": {
+              "description": "Seed ids that a contradiction function flagged. Informational in v0: it changes no seed.",
+              "type": "array",
+              "maxItems": 64,
+              "items": { "$ref": "#/$defs/id" },
+              "uniqueItems": true
+            },
+            "contradiction_fn": { "$ref": "#/$defs/fnId" }
+          },
+          "dependentRequired": { "contradicts": ["contradiction_fn"] }
+        }
+      }
+    },
+    "trace": {
+      "description": "Activation record: outcomes and ids only. The recall context cannot be reproduced from it. Purgeable and reached by purge cascades. Either one trace (traceOne) or several the per-namespace rate limit merged into one count record (traceCoalesced).",
+      "oneOf": [{ "$ref": "#/$defs/traceOne" }, { "$ref": "#/$defs/traceCoalesced" }]
+    },
+    "traceOutcome": {
+      "description": "activated: the conditions held. hit_not_activated: retrieved, the conditions did not hold. budget_exhausted: the recall's evaluation budget ran out at or before this seed. seed_cap_exceeded: stopped at the per-seed cap. conditions_invalid: the conditions do not parse. The last three are never activated. written: perfume and dream traces. referenced (spec v1): a self belief cited by manas_refs or a seed returned in the others column; never condition-evaluated.",
+      "enum": ["activated", "hit_not_activated", "budget_exhausted", "seed_cap_exceeded", "conditions_invalid", "written", "referenced"]
+    },
+    "traceRole": {
+      "description": "spec v1 (spec/README.md section 11.6): absent for a main-result candidate; habit for a habits-column candidate, belief for a self belief cited by manas_refs, other for a seed returned in the others column.",
+      "enum": ["habit", "belief", "other"]
+    },
+    "traceOne": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "session", "items"],
+      "properties": {
+        "op": { "enum": ["recall", "perfume", "dream"] },
+        "session": { "$ref": "#/$defs/id" },
+        "mode": { "enum": ["raw", "manas", "audited"] },
+        "query_digest": {
+          "description": "sha256(this record's salt bytes || UTF-8(JCS(recall request))), lowercase hex. The recall request is defined in spec/README.md section 3.",
+          "$ref": "#/$defs/hex64"
+        },
+        "items": {
+          "description": "At most 256 main candidates, 64 habit candidates, 64 cited beliefs and 8 others-column seeds. spec v1 raised maxItems from 256 to 512 for them; every v0 record stays valid.",
+          "type": "array",
+          "maxItems": 512,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["seed_id", "version", "outcome"],
+            "properties": {
+              "seed_id": { "$ref": "#/$defs/id" },
+              "version": { "$ref": "#/$defs/posint" },
+              "outcome": { "$ref": "#/$defs/traceOutcome" },
+              "manas_adjusted": { "type": "boolean" },
+              "role": { "$ref": "#/$defs/traceRole" }
+            }
+          }
+        }
+      }
+    },
+    "traceCoalesced": {
+      "description": "Traces the per-namespace rate limit held back, merged (spec/README.md section 3). No session and no query_digest: it stands for several recalls. items lists distinct (seed_id, version, outcome) in first-seen order, at most 256, each with how many merged traces had it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "items", "coalesced"],
+      "properties": {
+        "op": { "enum": ["recall", "perfume", "dream"] },
+        "mode": { "enum": ["raw", "manas", "audited"] },
+        "items": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["seed_id", "version", "outcome", "count"],
+            "properties": {
+              "seed_id": { "$ref": "#/$defs/id" },
+              "version": { "$ref": "#/$defs/posint" },
+              "outcome": { "$ref": "#/$defs/traceOutcome" },
+              "manas_adjusted": { "type": "boolean" },
+              "role": { "$ref": "#/$defs/traceRole" },
+              "count": { "$ref": "#/$defs/posint" }
+            }
+          }
+        },
+        "coalesced": {
+          "description": "count: the number of merged traces. from_ts / to_ts: the ts of the first and last of them. dropped: item occurrences beyond the 256 listed, when there were any.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["count", "from_ts", "to_ts"],
+          "properties": {
+            "count": { "$ref": "#/$defs/posint" },
+            "from_ts": { "$ref": "#/$defs/ts" },
+            "to_ts": { "$ref": "#/$defs/ts" },
+            "dropped": { "$ref": "#/$defs/posint" }
+          }
+        }
+      }
+    },
+    "retract": {
+      "description": "Withdraws an earlier observation or perfume without deleting it. A target of any other type, or one not earlier than the retract, makes it invalid (verify: bad_retract_target). No free text. Not purgeable.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "reason", "requested_by"],
+      "properties": {
+        "target": { "$ref": "#/$defs/seq" },
+        "reason": { "enum": ["user_request", "incorrect", "superseded", "policy"] },
+        "requested_by": { "enum": ["user", "host"] }
+      }
+    },
+    "check": {
+      "description": "Host-side verifier, detector and confirmation records. Written by the host, never derived from dream output. Purgeable.",
+      "oneOf": [
+        {
+          "description": "Promotion route A: an isolated relevance verifier saw only the proposal and the quoted user sentences.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["check", "batch_id", "change_id", "proposal_commit", "quotes", "verifier", "label"],
+          "properties": {
+            "check": { "const": "relevance" },
+            "batch_id": { "$ref": "#/$defs/id" },
+            "change_id": { "$ref": "#/$defs/id" },
+            "proposal_commit": {
+              "description": "sha256(this record's salt bytes || UTF-8(JCS(proposal))), proposal = the change's op, seed_id, base_version, target_content, kind, content, conditions, evidence, quotes, contradicts (absent fields omitted).",
+              "$ref": "#/$defs/hex64"
+            },
+            "quotes": { "$ref": "#/$defs/quotes" },
+            "verifier": { "$ref": "#/$defs/fnId" },
+            "label": { "enum": ["relevant", "not_relevant", "unclear"] }
+          }
+        },
+        {
+          "description": "Invalidating or updating a user-trust seed: an isolated verifier saw only the target's current content and the user's contradicting messages.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["check", "batch_id", "change_id", "subject_commit", "quotes", "verifier", "label"],
+          "properties": {
+            "check": { "const": "contradiction" },
+            "batch_id": { "$ref": "#/$defs/id" },
+            "change_id": { "$ref": "#/$defs/id" },
+            "subject_commit": {
+              "description": "sha256(this record's salt bytes || UTF-8(JCS({seed_id, base_version, target_content, contradicts}))): what the verifier judged. New content written by the dream is never part of it.",
+              "$ref": "#/$defs/hex64"
+            },
+            "quotes": { "$ref": "#/$defs/quotes" },
+            "verifier": { "$ref": "#/$defs/fnId" },
+            "label": { "enum": ["contradicts", "consistent", "unclear"] }
+          }
+        },
+        {
+          "description": "Promotion route B, step 1: the host asked the user to confirm a pending change, naming it and binding its content.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["check", "batch_id", "change_id", "dream", "proposal_commit", "text"],
+          "properties": {
+            "check": { "const": "confirm_request" },
+            "batch_id": { "$ref": "#/$defs/id" },
+            "change_id": { "$ref": "#/$defs/id" },
+            "dream": { "description": "seq of the dream record holding the pending change; must be lower than this record's seq.", "$ref": "#/$defs/seq" },
+            "proposal_commit": { "description": "As for relevance checks, with this record's salt.", "$ref": "#/$defs/hex64" },
+            "text": { "description": "Exactly the escaped host template rendered from the proposal; its last line holds only the salted hash of the one-time code, never the code (spec/README.md section 5).", "$ref": "#/$defs/text" }
+          }
+        },
+        {
+          "description": "Promotion route B, step 2: the host recorded whether the user's direct reply, trimmed, equals the request's one-time code (detector code-match@1); never an LLM judgment.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["check", "request", "reply", "detector", "label"],
+          "properties": {
+            "check": { "const": "confirm_verdict" },
+            "request": { "$ref": "#/$defs/seq" },
+            "reply": { "$ref": "#/$defs/seq" },
+            "detector": { "$ref": "#/$defs/fnId" },
+            "label": { "enum": ["confirm", "deny", "unclear"] }
+          }
+        },
+        {
+          "description": "spec v1 (spec/README.md section 11.10): a host-side correction detector judged whether a typed user message corrects an earlier model message of the same session. The detector must be in config.correction_detectors when the record is written; replay reads the label and never runs the detector again. error_key names the corrected error (an identifier, no free text) and is present exactly for label correction.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["check", "message", "corrected", "detector", "label"],
+          "properties": {
+            "check": { "const": "correction" },
+            "message": { "description": "seq of the typed user observation that corrects.", "$ref": "#/$defs/seq" },
+            "corrected": { "description": "seq of the model observation it corrects: lower than message, same session.", "$ref": "#/$defs/seq" },
+            "detector": { "$ref": "#/$defs/fnId" },
+            "label": { "enum": ["correction", "not_correction", "unclear"] },
+            "error_key": { "type": "string", "pattern": "^[a-z][a-z0-9_.-]{0,31}$" }
+          },
+          "if": { "type": "object", "properties": { "label": { "const": "correction" } } },
+          "then": { "required": ["error_key"], "properties": { "error_key": { "type": "string" } } },
+          "else": { "properties": { "error_key": false } }
+        }
+      ]
+    },
+    "change": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["change_id", "op", "seed_id", "base_version", "evidence", "verdict"],
+      "properties": {
+        "change_id": { "$ref": "#/$defs/id" },
+        "op": { "enum": ["create", "update", "invalidate"] },
+        "seed_id": { "description": "For create: <batch_id>.<change_id>.", "$ref": "#/$defs/id" },
+        "base_version": {
+          "description": "Seed version the change was computed against; null only for create.",
+          "oneOf": [{ "$ref": "#/$defs/posint" }, { "type": "null" }]
+        },
+        "target_content": { "description": "update / invalidate: the target seed's content at base_version, bound into proposal_commit.", "$ref": "#/$defs/text" },
+        "kind": { "$ref": "#/$defs/kind" },
+        "content": { "$ref": "#/$defs/text" },
+        "conditions": { "$ref": "#/$defs/conditions" },
+        "evidence": {
+          "description": "seqs of observations this change rests on (its cause edges). Required for every op.",
+          "allOf": [{ "$ref": "#/$defs/seqList" }, { "type": "array", "minItems": 1 }]
+        },
+        "quotes": { "$ref": "#/$defs/quotes" },
+        "relevance": { "description": "seq of the relevance check record (promotion route A).", "$ref": "#/$defs/seq" },
+        "contradicts": { "description": "Typed user messages contradicting a user-trust target (update / invalidate).", "$ref": "#/$defs/quotes" },
+        "contradiction": { "description": "seq of the contradiction check record.", "$ref": "#/$defs/seq" },
+        "verdict": {
+          "description": "Outcome of the deterministic rules when the record was written. Replay recomputes it; a difference is an error.",
+          "enum": ["accepted", "rejected", "pending"]
+        },
+        "rule": { "description": "For rejected changes: the first rule that failed.", "type": "string", "maxLength": 64 }
+      },
+      "allOf": [
+        {
+          "if": { "type": "object", "properties": { "op": { "enum": ["create", "update"] } } },
+          "then": {
+            "required": ["kind", "content", "conditions"],
+            "properties": { "kind": { "$ref": "#/$defs/kind" }, "content": { "$ref": "#/$defs/text" }, "conditions": { "$ref": "#/$defs/conditions" } }
+          },
+          "else": { "properties": { "kind": false, "content": false, "conditions": false, "quotes": false, "relevance": false } }
+        },
+        {
+          "if": { "type": "object", "properties": { "op": { "const": "create" } } },
+          "then": { "properties": { "target_content": false, "contradicts": false, "contradiction": false } },
+          "else": { "required": ["target_content"], "properties": { "target_content": { "$ref": "#/$defs/text" } } }
+        },
+        {
+          "if": { "type": "object", "properties": { "op": { "const": "create" } } },
+          "then": { "properties": { "base_version": { "type": "null" } } },
+          "else": { "properties": { "base_version": { "type": "integer" } } }
+        },
+        {
+          "if": { "type": "object", "properties": { "verdict": { "const": "rejected" } } },
+          "then": { "required": ["rule"], "properties": { "rule": { "type": "string" } } },
+          "else": { "properties": { "rule": false } }
+        }
+      ]
+    },
+    "dream": {
+      "description": "One consolidation batch, written after projection code evaluated every change. Fields such as label or detector in the dream model's raw output are discarded before this record is built.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["batch_id", "base_switch", "range", "model", "ceiling", "changes"],
+      "properties": {
+        "batch_id": { "description": "Host-assigned: b<n> for the n-th dream record; change_ids are c1, c2, ... in order.", "$ref": "#/$defs/id" },
+        "base_switch": {
+          "description": "seq of the latest switch record when the batch was computed; null if none.",
+          "oneOf": [{ "$ref": "#/$defs/seq" }, { "type": "null" }]
+        },
+        "range": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["from_seq", "to_seq"],
+          "properties": {
+            "from_seq": { "$ref": "#/$defs/seq" },
+            "to_seq": { "$ref": "#/$defs/seq" }
+          }
+        },
+        "model": { "description": "Model that produced the proposals; verifiers and detectors must differ from it.", "$ref": "#/$defs/fnId" },
+        "ceiling": {
+          "description": "Trust ceiling computed when the batch was written: the lowest trust over every text-bearing record in range (observations, perfumes, dream records, confirm_request checks; retracted, purged or underivable ones count as model) and every base seed handed to the dream. Replay reads it and never recomputes it.",
+          "$ref": "#/$defs/channel"
+        },
+        "base_seeds": {
+          "description": "Ids of base-projection seeds handed to the dream as input.",
+          "type": "array",
+          "maxItems": 1024,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/id" }
+        },
+        "changes": { "type": "array", "maxItems": 256, "items": { "$ref": "#/$defs/change" } }
+      }
+    },
+    "switch": {
+      "description": "Applies changes of one dream batch (switch) or reverts one switch (rollback). Appended under the writer lock, where optimistic-concurrency conflicts are decided.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "target", "applied", "voided"],
+      "properties": {
+        "op": { "enum": ["switch", "rollback"] },
+        "target": {
+          "description": "switch: seq of the dream record. rollback: seq of the switch record being reverted.",
+          "$ref": "#/$defs/seq"
+        },
+        "applied": {
+          "description": "switch: change_ids applied. rollback: seed_ids restored.",
+          "type": "array",
+          "maxItems": 256,
+          "items": { "$ref": "#/$defs/id" },
+          "uniqueItems": true
+        },
+        "voided": {
+          "description": "change_ids (switch) or seed_ids (rollback) skipped because the seed changed after base_version; redone next round.",
+          "type": "array",
+          "maxItems": 256,
+          "items": { "$ref": "#/$defs/id" },
+          "uniqueItems": true
+        },
+        "confirmations": {
+          "description": "switch only: for each applied pending change, the seq of its confirm_verdict check record.",
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["change_id", "verdict"],
+            "properties": { "change_id": { "$ref": "#/$defs/id" }, "verdict": { "$ref": "#/$defs/seq" } }
+          }
+        }
+      }
+    },
+    "purge": {
+      "description": "Privacy deletion. Lists seqs only and never repeats deleted content. Not purgeable. A purge is a chain of records sharing purge_id: part 0 carries the request, parts 1..parts-1 continue its cascade.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["purge_id", "part", "cascade"],
+      "properties": {
+        "purge_id": { "description": "Host-assigned: pg<n> for the n-th purge chain.", "$ref": "#/$defs/id" },
+        "part": { "type": "integer", "minimum": 0, "maximum": 65535 },
+        "parts": { "description": "Part 0 only: number of records in the chain.", "type": "integer", "minimum": 1, "maximum": 65536 },
+        "targets": {
+          "description": "Part 0 only: records the requester asked to delete; only observation, perfume, trace, check or dream records.",
+          "allOf": [{ "$ref": "#/$defs/seqList" }, { "type": "array", "minItems": 1 }]
+        },
+        "cascade": {
+          "description": "This part's share of the cascade closure (spec/README.md section 6), at most 256 entries per record; verify recomputes the closure over the whole chain.",
+          "$ref": "#/$defs/seqList"
+        },
+        "reason": { "enum": ["user_request", "legal", "policy"] },
+        "requested_by": { "enum": ["user", "host"] }
+      },
+      "if": { "type": "object", "properties": { "part": { "const": 0 } } },
+      "then": {
+        "required": ["parts", "targets", "reason", "requested_by"],
+        "properties": { "parts": { "type": "integer" }, "targets": { "type": "array" }, "reason": { "type": "string" }, "requested_by": { "type": "string" } }
+      },
+      "else": { "properties": { "parts": false, "targets": false, "reason": false, "requested_by": false } }
+    },
+    "config": {
+      "description": "Host settings that replay depends on. Written only by the host from its own configuration, never through MCP or an automated flow that reads untrusted content. Each config record replaces the previous one for every later record; replay never reads settings from anywhere else. Neither purgeable nor retractable.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verifiers", "detectors", "importance_threshold"],
+      "properties": {
+        "verifiers": { "description": "Allowed relevance / contradiction verifiers.", "type": "array", "maxItems": 64, "uniqueItems": true, "items": { "$ref": "#/$defs/fnId" } },
+        "detectors": { "description": "Record-only in v0: confirmation is deterministic and the rules accept only code-match@1 without reading this list.", "type": "array", "maxItems": 64, "uniqueItems": true, "items": { "$ref": "#/$defs/fnId" } },
+        "importance_threshold": { "description": "Perfumes with lower computed.importance change no seed.", "$ref": "#/$defs/score" },
+        "ruleset": {
+          "description": "spec v1 (spec/README.md section 11.1): 1 turns on the rules that would change the replay of a v0 log (self/0, habit.repeat, habit revocation). Absent counts as 0. The effective value is the highest of every earlier config record: it never goes down.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "subjects": {
+          "description": "spec v1 (section 11.2): the named others an other seed may be about. Ids are host-assigned; user is reserved for the current user and always known. Rules a schema cannot state (distinct ids; each name a label; matching forms non-empty and distinct across subjects) are checked in code (config.subjects): the writer refuses such a config and replay counts its subjects as empty.",
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "names"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
+              "names": { "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 32 } }
+            }
+          }
+        },
+        "correction_detectors": {
+          "description": "spec v1 (section 11.10): correction detectors whose check records count. Absent means none.",
+          "type": "array",
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/fnId" }
+        },
+        "metrics": {
+          "description": "spec v1 (section 11.11): the stale-belief window and the per-mille thresholds above which a metric is listed in warnings. A missing threshold never warns.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "stale_window_days": { "type": "integer", "minimum": 1, "maximum": 3650 },
+            "thresholds": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "stale_belief": { "$ref": "#/$defs/score" },
+                "contradiction_ignored": { "$ref": "#/$defs/score" },
+                "correction_recurrence": { "$ref": "#/$defs/score" },
+                "self_citation": { "$ref": "#/$defs/score" }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

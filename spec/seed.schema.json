@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://palmanas.invalid/spec/seed.schema.json",
+  "title": "Seed (one entry of the projection's canonical export)",
+  "description": "Seeds exist only in the projection and are rebuilt by replay. The replay-consistency check hashes the JCS of the export sorted by id. Activation statistics are not part of a seed; they are derived from trace records.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "kind", "origin", "content", "conditions", "nature", "realm", "edges", "version", "state", "ingested_at"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" },
+    "kind": { "enum": ["naming", "self", "habit", "other"] },
+    "origin": { "enum": ["innate", "acquired"] },
+    "content": { "type": "string", "minLength": 1, "maxLength": 8192 },
+    "conditions": {
+      "description": "Implicit AND; an empty list means unconditional.",
+      "type": "array",
+      "maxItems": 16,
+      "items": { "$ref": "condition.schema.json" }
+    },
+    "nature": {
+      "description": "All three fields are derived by projection rules (spec/README.md section 4); never taken from a caller. In v0 valence is always neutral for acquired seeds.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["valence", "trust", "status"],
+      "properties": {
+        "valence": { "enum": ["wholesome", "unwholesome", "neutral"] },
+        "trust": { "enum": ["user", "tool", "file", "web", "model"] },
+        "status": { "enum": ["fact", "hypothesis"] }
+      }
+    },
+    "realm": { "enum": ["observed", "imagined", "interpreted"] },
+    "edges": {
+      "type": "array",
+      "maxItems": 512,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "ref"],
+        "properties": {
+          "type": { "enum": ["cause", "succession", "object", "support"] },
+          "distance": { "description": "Only for object edges.", "enum": ["near", "far"] },
+          "ref": { "$ref": "citation.schema.json" }
+        }
+      }
+    },
+    "version": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+    "reinforced": {
+      "description": "Reinforcements beyond the ones listed in edges (edges keep at most 512 entries; later reinforcements only raise this count). The projection's internal producer set used by purge is never truncated.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "state": { "enum": ["active", "invalidated", "frozen"] },
+    "valid_at": { "$ref": "#/$defs/ts" },
+    "invalid_at": { "$ref": "#/$defs/ts" },
+    "ingested_at": { "$ref": "#/$defs/ts" }
+  },
+  "allOf": [
+    {
+      "description": "A habit's content is the JCS text of a habit/0 template value (habit.schema.json, spec/README.md section 10). JCS sorts keys, so every such text starts with {\"action\":{\"params\":{ and free text fails the pattern here; contentSchema is only an annotation, and the full check (src/habit) runs in code.",
+      "if": { "properties": { "kind": { "const": "habit" } }, "required": ["kind"] },
+      "then": {
+        "properties": {
+          "content": {
+            "type": "string",
+            "pattern": "^\\{\"action\":\\{\"params\":\\{",
+            "contentMediaType": "application/json",
+            "contentSchema": { "$ref": "habit.schema.json" }
+          }
+        }
+      }
+    },
+    {
+      "description": "spec v1 (spec/README.md section 11.4): an other seed's content is the JCS text of an other/0 value (belief.schema.json). JCS sorts keys, so every such text starts with {\"aspect\":. A self seed may still hold v0 free text written under ruleset 0, so self has no pattern here; under ruleset 1 its content is a self/0 value, checked in code.",
+      "if": { "properties": { "kind": { "const": "other" } }, "required": ["kind"] },
+      "then": {
+        "properties": {
+          "content": {
+            "type": "string",
+            "pattern": "^\\{\"aspect\":",
+            "contentMediaType": "application/json",
+            "contentSchema": { "$ref": "belief.schema.json#/$defs/other" }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "ts": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\\.[0-9]{3}Z$"
+    }
+  },
+  "examples": [
+    {
+      "id": "b1.c1",
+      "kind": "habit",
+      "origin": "acquired",
+      "content": "{\"action\":{\"params\":{\"category\":\"饮品\",\"item\":\"绿茶\"},\"type\":\"suggest_item\"},\"outcomes\":{\"failure\":0,\"success\":2,\"unknown\":0},\"sources\":[\"demo:000001.jsonl#L2-L2@59a25bbe\",\"demo:000001.jsonl#L5-L5@619c0eaf\"],\"template\":\"habit/0\",\"trigger\":{\"keyword\":\"饮品\"}}",
+      "conditions": [{ "keyword": "饮品" }],
+      "nature": { "valence": "neutral", "trust": "user", "status": "hypothesis" },
+      "realm": "interpreted",
+      "edges": [
+        { "type": "cause", "ref": "demo:000001.jsonl#L2-L2@59a25bbe" },
+        { "type": "cause", "ref": "demo:000001.jsonl#L5-L5@619c0eaf" }
+      ],
+      "version": 1,
+      "state": "active",
+      "ingested_at": "2026-11-21T12:00:01.000Z"
+    }
+  ]
+}

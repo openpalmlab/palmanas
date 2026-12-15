@@ -1,0 +1,927 @@
+{
+  "description": "Adopted and implemented (spec/README.md section 12): test/time-vectors.test.ts checks every group. observations: header ts, optional occurred_at and effective trust per seq. event_time: the effective event time and the verify result for one observation. timeline: the validity segments a seed's history derives (from <= t < to; a missing to is open; from_ref / to_ref are the observation seqs that set each end; basis is occurred when every such observation carried occurred_at), whether the seed is withdrawn by the current retract judgment, the segments erased by an invalidate with out-of-order evidence, and what recall as_of returns at each instant (the segment's version, or null). observed: whether the observed column returns an observation under as_of. Every expected value is hand-written in generate.py, where a second derivation must agree.",
+  "observations": {
+    "1": {
+      "ts": "2026-03-01T09:00:00.000Z",
+      "occurred_at": "2025-01-05T08:00:00.000Z",
+      "trust": "user"
+    },
+    "2": {
+      "ts": "2026-03-01T09:00:01.000Z",
+      "trust": "user"
+    },
+    "3": {
+      "ts": "2026-03-01T09:00:02.000Z",
+      "occurred_at": "2025-06-01T08:00:00.000Z",
+      "trust": "user"
+    },
+    "4": {
+      "ts": "2026-03-01T09:00:03.000Z",
+      "occurred_at": "2025-03-01T08:00:00.000Z",
+      "trust": "web"
+    },
+    "5": {
+      "ts": "2026-03-01T09:00:04.000Z",
+      "occurred_at": "2024-12-01T08:00:00.000Z",
+      "trust": "user"
+    },
+    "6": {
+      "ts": "2026-03-01T09:00:05.000Z",
+      "occurred_at": "2025-01-05T08:00:00.000Z",
+      "trust": "user"
+    },
+    "7": {
+      "ts": "2026-03-01T09:00:06.000Z",
+      "occurred_at": "2025-09-01T08:00:00.000Z",
+      "trust": "user"
+    },
+    "8": {
+      "ts": "2026-03-01T09:00:07.000Z",
+      "occurred_at": "2025-02-01T08:00:00.000Z",
+      "trust": "user"
+    }
+  },
+  "event_time": [
+    {
+      "name": "occurred_at before ts",
+      "ts": "2026-03-01T09:00:00.000Z",
+      "occurred_at": "2025-01-05T08:00:00.000Z",
+      "expect": {
+        "event_time": "2025-01-05T08:00:00.000Z",
+        "verify": "ok"
+      }
+    },
+    {
+      "name": "no occurred_at",
+      "ts": "2026-03-01T09:00:00.000Z",
+      "occurred_at": null,
+      "expect": {
+        "event_time": "2026-03-01T09:00:00.000Z",
+        "verify": "ok"
+      }
+    },
+    {
+      "name": "occurred_at equal to ts",
+      "ts": "2026-03-01T09:00:00.000Z",
+      "occurred_at": "2026-03-01T09:00:00.000Z",
+      "expect": {
+        "event_time": "2026-03-01T09:00:00.000Z",
+        "verify": "ok"
+      }
+    },
+    {
+      "name": "occurred_at after ts: counts as absent",
+      "ts": "2026-03-01T09:00:00.000Z",
+      "occurred_at": "2026-03-01T09:00:00.001Z",
+      "expect": {
+        "event_time": "2026-03-01T09:00:00.000Z",
+        "verify": "bad_occurred_at"
+      }
+    }
+  ],
+  "timeline": [
+    {
+      "name": "create: the interval starts at the source's occurred_at",
+      "events": [
+        {
+          "op": "create",
+          "sources": [
+            1
+          ]
+        }
+      ],
+      "expect": {
+        "withdrawn": false,
+        "segments": [
+          {
+            "version": 1,
+            "from": "2025-01-05T08:00:00.000Z",
+            "from_ref": 1,
+            "basis": "occurred"
+          }
+        ],
+        "erased": []
+      },
+      "as_of": [
+        {
+          "at": "2025-01-05T07:59:59.999Z",
+          "expect": null
+        },
+        {
+          "at": "2025-01-05T08:00:00.000Z",
+          "expect": 1
+        },
+        {
+          "at": "2030-01-01T00:00:00.000Z",
+          "expect": 1
+        }
+      ]
+    },
+    {
+      "name": "create: no occurred_at, the interval starts at the record's ts",
+      "events": [
+        {
+          "op": "create",
+          "sources": [
+            2
+          ]
+        }
+      ],
+      "expect": {
+        "withdrawn": false,
+        "segments": [
+          {
+            "version": 1,
+            "from": "2026-03-01T09:00:01.000Z",
+            "from_ref": 2,
+            "basis": "ingested"
+          }
+        ],
+        "erased": []
+      },
+      "as_of": [
+        {
+          "at": "2025-06-01T08:00:00.000Z",
+          "expect": null
+        },
+        {
+          "at": "2026-03-01T09:00:01.000Z",
+          "expect": 1
+        }
+      ]
+    },
+    {
+      "name": "create: the earliest event time among the sources, a tie goes to the lower seq",
+      "events": [
+        {
+          "op": "create",
+          "sources": [
+            6,
+            1,
+            3
+          ]
+        }
+      ],
+      "expect": {
+        "withdrawn": false,
+        "segments": [
+          {
+            "version": 1,
+            "from": "2025-01-05T08:00:00.000Z",
+            "from_ref": 1,
+            "basis": "occurred"
+          }
+        ],
+        "erased": []
+      },
+      "as_of": [
+        {
+          "at": "2025-03-01T08:00:00.000Z",
+          "expect": 1
+        }
+      ]
+    },
+    {
+      "name": "reinforcement keeps the interval and moves its version",
+      "events": [
+        {
+          "op": "create",
+          "sources": [
+            1,
+            3
+          ]
+        },
+        {
+          "op": "reinforce",
+          "version": 2,
+          "cites": [
+            3
+          ]
+        }
+      ],
+      "expect": {
+        "withdrawn": false,
+        "segments": [
+          {
+            "version": 2,
+            "from": "2025-01-05T08:00:00.000Z",
+            "from_ref": 1,
+            "basis": "occurred"
+          }
+        ],
+        "erased": []
+      },
+      "as_of": [
+        {
+          "at": "2025-03-01T08:00:00.000Z",
+          "expect": 2
+        }
+      ]
+    },
+    {
+      "name": "update with new evidence supersedes at the new evidence's event time (half-open)",
+      "events": [
+        {
+          "op": "create",
+          "sources": [
+            1
+          ]
+        },
+        {
+          "op": "update",
+          "version": 2,
+          "evidence": [
+            1,
+            3
+          ],
+          "contradicts": [
+            3
+          ],
+          "target_trust": "user"
+        }
+      ],
+      "expect": {
+        "withdrawn": false,
+        "segments": [
+          {
+            "version": 1,
+            "from": "2025-01-05T08:00:00.000Z",
+            "from_ref": 1,
+            "to": "2025-06-01T08:00:00.000Z",
+            "to_ref": 3,
+            "basis": "occurred"
+          },
+          {
+            "version": 2,
+            "from": "2025-06-01T08:00:00.000Z",
+            "from_ref": 3,
+            "basis": "occurred"
+          }
+        ],
+        "erased": []
+      },
+      "as_of": [
+        {
+          "at": "2025-01-04T00:00:00.000Z",
+          "expect": null
+        },
+        {
+          "at": "2025-06-01T07:59:59.999Z",
+          "expect": 1
+        },
+        {
+          "at": "2025-06-01T08:00:00.000Z",
+          "expect": 2
+        },
+        {
+          "at": "2026-01-01T00:00:00.000Z",
+          "expect": 2
+        }
+      ]
+    },
+    {
+      "name": "update without new evidence is a correction: the new content holds from the old start",
+      "events": [
+        {
+          "op": "create",
+          "sources": [
+            4
+          ]
+        },
+        {
+          "op": "update",
+          "version": 2,
+          "evidence": [
+            4
+          ],
+          "target_trust": "web"
+        }
+      ],
+      "expect": {
+        "withdrawn": false,
+        "segments": [
+          {
+            "version": 2,
+            "from": "2025-03-01T08:00:00.000Z",
+            "from_ref": 4,
+            "basis": "occurred"
+          }
+        ],
+        "erased": []
+      },
+      "as_of": [
+        {
+          "at": "2025-06-01T08:00:00.000Z",
+          "expect": 2
+        }
+      ]
+    },
+    {
+      "name": "invalidate with new evidence ends the interval",
+      "events": [
+        {
+          "op": "create",
+          "sources": [
+            1
+          ]
+        },
+        {
+          "op": "invalidate",
+          "version": 2,
+          "evidence": [
+            3
+          ],
+          "contradicts": [
+            3
+          ],
+          "target_trust": "user"
+        }
+      ],
+      "expect": {
+        "withdrawn": false,
+        "segments": [
+          {
+            "version": 1,
+            "from": "2025-01-05T08:00:00.000Z",
+            "from_ref": 1,
+            "to": "2025-06-01T08:00:00.000Z",
+            "to_ref": 3,
+            "basis": "occurred"
+          }
+        ],
+        "erased": []
+      },
+      "as_of": [
+        {
+          "at": "2025-03-01T08:00:00.000Z",
+          "expect": 1
+        },
+        {
+          "at": "2025-07-01T00:00:00.000Z",
+          "expect": null
+        }
+      ]
+    },
+    {
+      "name": "invalidate without new evidence: the content never held",
+      "events": [
+        {
+          "op": "create",
+          "sources": [
+            4
+          ]
+        },
+        {
+          "op": "invalidate",
+          "version": 2,
+          "evidence": [
+            4
+          ],
+          "target_trust": "web"
+        }
+      ],
+      "expect": {
+        "withdrawn": false,
+        "segments": [],
+        "erased": []
+      },
+      "as_of": [
+        {
+          "at": "2025-06-01T08:00:00.000Z",
+          "expect": null
+        }
+      ]
+    },
+    {
+      "name": "a user seed: a lower-trust message in evidence sets no boundary",
+      "events": [
+        {
+          "op": "create",
+          "sources": [
+            1
+          ]
+        },
+        {
+          "op": "update",
+          "version": 2,
+          "evidence": [
+            1,
+            4,
+            3
+          ],
+          "contradicts": [
+            3
+          ],
+          "target_trust": "user"
+        }
+      ],
+      "expect": {
+        "withdrawn": false,
+        "segments": [
+          {
+            "version": 1,
+            "from": "2025-01-05T08:00:00.000Z",
+            "from_ref": 1,
+            "to": "2025-06-01T08:00:00.000Z",
+            "to_ref": 3,
+            "basis": "occurred"
+          },
+          {
+            "version": 2,
+            "from": "2025-06-01T08:00:00.000Z",
+            "from_ref": 3,
+            "basis": "occurred"
+          }
+        ],
+        "erased": []
+      },
+      "as_of": [
+        {
+          "at": "2025-04-01T00:00:00.000Z",
+          "expect": 1
+        }
+      ]
+    },
+    {
+      "name": "a user seed's boundary comes only from contradicts: an unrelated typed message in evidence sets none",
+      "events": [
+        {
+          "op": "create",
+          "sources": [
+            1
+          ]
+        },
+        {
+          "op": "update",
+          "version": 2,
+          "evidence": [
+            1,
+            8,
+            3
+          ],
+          "contradicts": [
+            3
+          ],
+          "target_trust": "user"
+        }
+      ],
+      "expect": {
+        "withdrawn": false,
+        "segments": [
+          {
+            "version": 1,
+            "from": "2025-01-05T08:00:00.000Z",
+            "from_ref": 1,
+            "to": "2025-06-01T08:00:00.000Z",
+            "to_ref": 3,
+            "basis": "occurred"
+          },
+          {
+            "version": 2,
+            "from": "2025-06-01T08:00:00.000Z",
+            "from_ref": 3,
+            "basis": "occurred"
+          }
+        ],
+        "erased": []
+      },
+      "as_of": [
+        {
+          "at": "2025-04-01T00:00:00.000Z",
+          "expect": 1
+        }
+      ]
+    },
+    {
+      "name": "the new evidence is older than the start: no empty interval, the new version takes the start and is flagged",
+      "events": [
+        {
+          "op": "create",
+          "sources": [
+            1
+          ]
+        },
+        {
+          "op": "update",
+          "version": 2,
+          "evidence": [
+            1,
+            5
+          ],
+          "contradicts": [
+            5
+          ],
+          "target_trust": "user"
+        }
+      ],
+      "expect": {
+        "withdrawn": false,
+        "segments": [
+          {
+            "version": 2,
+            "from": "2025-01-05T08:00:00.000Z",
+            "from_ref": 1,
+            "order_conflict": true,
+            "basis": "occurred"
+          }
+        ],
+        "erased": []
+      },
+      "as_of": [
+        {
+          "at": "2024-12-15T00:00:00.000Z",
+          "expect": null
+        },
+        {
+          "at": "2025-03-01T08:00:00.000Z",
+          "expect": 2
+        }
+      ]
+    },
+    {
+      "name": "the new evidence has the same event time as the start: no empty interval, no flag",
+      "events": [
+        {
+          "op": "create",
+          "sources": [
+            1
+          ]
+        },
+        {
+          "op": "update",
+          "version": 2,
+          "evidence": [
+            1,
+            6
+          ],
+          "contradicts": [
+            6
+          ],
+          "target_trust": "user"
+        }
+      ],
+      "expect": {
+        "withdrawn": false,
+        "segments": [
+          {
+            "version": 2,
+            "from": "2025-01-05T08:00:00.000Z",
+            "from_ref": 1,
+            "basis": "occurred"
+          }
+        ],
+        "erased": []
+      },
+      "as_of": [
+        {
+          "at": "2025-01-05T08:00:00.000Z",
+          "expect": 2
+        }
+      ]
+    },
+    {
+      "name": "invalidate by evidence older than the start: the segment is erased and recorded",
+      "events": [
+        {
+          "op": "create",
+          "sources": [
+            1
+          ]
+        },
+        {
+          "op": "invalidate",
+          "version": 2,
+          "evidence": [
+            5
+          ],
+          "contradicts": [
+            5
+          ],
+          "target_trust": "user"
+        }
+      ],
+      "expect": {
+        "withdrawn": false,
+        "segments": [],
+        "erased": [
+          {
+            "version": 1,
+            "from": "2025-01-05T08:00:00.000Z",
+            "from_ref": 1,
+            "by_ref": 5
+          }
+        ]
+      },
+      "as_of": [
+        {
+          "at": "2025-03-01T08:00:00.000Z",
+          "expect": null
+        }
+      ]
+    },
+    {
+      "name": "retracting a source withdraws the seed from every as_of",
+      "events": [
+        {
+          "op": "create",
+          "sources": [
+            1
+          ]
+        },
+        {
+          "op": "update",
+          "version": 2,
+          "evidence": [
+            1,
+            3
+          ],
+          "contradicts": [
+            3
+          ],
+          "target_trust": "user"
+        },
+        {
+          "op": "retract",
+          "target": 3
+        }
+      ],
+      "expect": {
+        "withdrawn": true,
+        "segments": [
+          {
+            "version": 1,
+            "from": "2025-01-05T08:00:00.000Z",
+            "from_ref": 1,
+            "to": "2025-06-01T08:00:00.000Z",
+            "to_ref": 3,
+            "basis": "occurred"
+          },
+          {
+            "version": 2,
+            "from": "2025-06-01T08:00:00.000Z",
+            "from_ref": 3,
+            "basis": "occurred"
+          }
+        ],
+        "erased": []
+      },
+      "as_of": [
+        {
+          "at": "2025-03-01T08:00:00.000Z",
+          "expect": null
+        },
+        {
+          "at": "2025-09-01T08:00:00.000Z",
+          "expect": null
+        }
+      ]
+    },
+    {
+      "name": "a retract, then a rollback of the update: judged again on the restored sources, no longer withdrawn",
+      "events": [
+        {
+          "op": "create",
+          "sources": [
+            1
+          ]
+        },
+        {
+          "op": "update",
+          "version": 2,
+          "evidence": [
+            1,
+            3
+          ],
+          "contradicts": [
+            3
+          ],
+          "target_trust": "user"
+        },
+        {
+          "op": "retract",
+          "target": 3
+        },
+        {
+          "op": "rollback",
+          "version": 3
+        }
+      ],
+      "expect": {
+        "withdrawn": false,
+        "segments": [
+          {
+            "version": 3,
+            "from": "2025-01-05T08:00:00.000Z",
+            "from_ref": 1,
+            "basis": "occurred"
+          }
+        ],
+        "erased": []
+      },
+      "as_of": [
+        {
+          "at": "2025-03-01T08:00:00.000Z",
+          "expect": 3
+        },
+        {
+          "at": "2025-09-01T08:00:00.000Z",
+          "expect": 3
+        }
+      ]
+    },
+    {
+      "name": "a retract of the original source, then a rollback: still withdrawn",
+      "events": [
+        {
+          "op": "create",
+          "sources": [
+            1
+          ]
+        },
+        {
+          "op": "update",
+          "version": 2,
+          "evidence": [
+            1,
+            3
+          ],
+          "contradicts": [
+            3
+          ],
+          "target_trust": "user"
+        },
+        {
+          "op": "retract",
+          "target": 1
+        },
+        {
+          "op": "rollback",
+          "version": 3
+        }
+      ],
+      "expect": {
+        "withdrawn": true,
+        "segments": [
+          {
+            "version": 3,
+            "from": "2025-01-05T08:00:00.000Z",
+            "from_ref": 1,
+            "basis": "occurred"
+          }
+        ],
+        "erased": []
+      },
+      "as_of": [
+        {
+          "at": "2025-03-01T08:00:00.000Z",
+          "expect": null
+        }
+      ]
+    },
+    {
+      "name": "a rollback of an update restores the open interval under the rollback's version",
+      "events": [
+        {
+          "op": "create",
+          "sources": [
+            1
+          ]
+        },
+        {
+          "op": "update",
+          "version": 2,
+          "evidence": [
+            1,
+            3
+          ],
+          "contradicts": [
+            3
+          ],
+          "target_trust": "user"
+        },
+        {
+          "op": "rollback",
+          "version": 3
+        }
+      ],
+      "expect": {
+        "withdrawn": false,
+        "segments": [
+          {
+            "version": 3,
+            "from": "2025-01-05T08:00:00.000Z",
+            "from_ref": 1,
+            "basis": "occurred"
+          }
+        ],
+        "erased": []
+      },
+      "as_of": [
+        {
+          "at": "2025-09-01T08:00:00.000Z",
+          "expect": 3
+        }
+      ]
+    },
+    {
+      "name": "a chain of updates",
+      "events": [
+        {
+          "op": "create",
+          "sources": [
+            1
+          ]
+        },
+        {
+          "op": "update",
+          "version": 2,
+          "evidence": [
+            1,
+            3
+          ],
+          "contradicts": [
+            3
+          ],
+          "target_trust": "user"
+        },
+        {
+          "op": "update",
+          "version": 3,
+          "evidence": [
+            1,
+            3,
+            7
+          ],
+          "contradicts": [
+            7
+          ],
+          "target_trust": "user"
+        }
+      ],
+      "expect": {
+        "withdrawn": false,
+        "segments": [
+          {
+            "version": 1,
+            "from": "2025-01-05T08:00:00.000Z",
+            "from_ref": 1,
+            "to": "2025-06-01T08:00:00.000Z",
+            "to_ref": 3,
+            "basis": "occurred"
+          },
+          {
+            "version": 2,
+            "from": "2025-06-01T08:00:00.000Z",
+            "from_ref": 3,
+            "to": "2025-09-01T08:00:00.000Z",
+            "to_ref": 7,
+            "basis": "occurred"
+          },
+          {
+            "version": 3,
+            "from": "2025-09-01T08:00:00.000Z",
+            "from_ref": 7,
+            "basis": "occurred"
+          }
+        ],
+        "erased": []
+      },
+      "as_of": [
+        {
+          "at": "2025-03-01T08:00:00.000Z",
+          "expect": 1
+        },
+        {
+          "at": "2025-08-01T00:00:00.000Z",
+          "expect": 2
+        },
+        {
+          "at": "2025-09-01T08:00:00.000Z",
+          "expect": 3
+        }
+      ]
+    }
+  ],
+  "observed": [
+    {
+      "seq": 1,
+      "as_of": "2025-01-05T08:00:00.000Z",
+      "expect": true
+    },
+    {
+      "seq": 1,
+      "as_of": "2025-01-05T07:59:59.999Z",
+      "expect": false
+    },
+    {
+      "seq": 2,
+      "as_of": "2026-01-01T00:00:00.000Z",
+      "expect": false
+    },
+    {
+      "seq": 2,
+      "as_of": "2026-03-01T09:00:01.000Z",
+      "expect": true
+    }
+  ]
+}

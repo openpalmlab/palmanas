@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://palmanas.invalid/spec/habit.schema.json",
+  "title": "Habit content template habit/0",
+  "description": "The value whose JCS text is a habit seed's content (spec/README.md section 10). No free-text field: a trigger in the condition language, one action from a closed vocabulary with typed parameters, outcome counts, and citations of the observations it was learned from. Recall returns it as cited data, never as an instruction. Checked in code, not expressible here: the content is exactly the JCS text of this value; a label is shown verbatim by the confirmation display table (escapeField leaves it unchanged); the trigger has at most 16 nodes, each of its tokens is a label already in its matching form and each ns is at most 32 UTF-8 bytes; trigger literals and parameter values together take at most 256 UTF-8 bytes; each source cites a single record (start = end); the outcome total is at most the number of sources; the seed's conditions are exactly [trigger]; every source cites one of the change's evidence observations. The vocabulary changes only with a new template version, i.e. a spec change, never through a dream.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["template", "trigger", "action", "outcomes", "sources"],
+  "properties": {
+    "template": { "const": "habit/0" },
+    "trigger": { "description": "A condition (condition.schema.json) with at most 16 nodes whose tokens are labels in their matching form and whose ns values are at most 32 UTF-8 bytes (checked in code). Rendered structurally, every token inside 「」.", "$ref": "condition.schema.json" },
+    "action": {
+      "oneOf": [
+        { "$ref": "#/$defs/action_suggest_item" },
+        { "$ref": "#/$defs/action_use_tool" },
+        { "$ref": "#/$defs/action_answer_format" },
+        { "$ref": "#/$defs/action_answer_length" },
+        { "$ref": "#/$defs/action_ask_first" }
+      ]
+    },
+    "outcomes": {
+      "description": "How often the recorded action was followed by each outcome. Total >= 1 and <= the number of sources (checked in code).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["success", "failure", "unknown"],
+      "properties": {
+        "success": { "$ref": "#/$defs/count" },
+        "failure": { "$ref": "#/$defs/count" },
+        "unknown": { "$ref": "#/$defs/count" }
+      }
+    },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 128,
+      "uniqueItems": true,
+      "items": { "$ref": "citation.schema.json" }
+    }
+  },
+  "$defs": {
+    "count": { "type": "integer", "minimum": 0, "maximum": 128 },
+    "label": {
+      "description": "1-32 UTF-8 bytes (maxLength below counts code points, a necessary condition only; bytes are checked in code), at most two U+0020; every code point shown as itself by spec/unicode-display-15.0.json (checked in code). Rendered inside 「」.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "pattern": "^[^\\u0000-\\u001F\\u007F\\\\]*$"
+    },
+    "ident": { "type": "string", "pattern": "^[a-z][a-z0-9_.-]{0,31}$" },
+    "action_suggest_item": {
+      "type": "object", "additionalProperties": false, "required": ["type", "params"],
+      "properties": {
+        "type": { "const": "suggest_item" },
+        "params": {
+          "type": "object", "additionalProperties": false, "required": ["category", "item"],
+          "properties": { "category": { "$ref": "#/$defs/label" }, "item": { "$ref": "#/$defs/label" } }
+        }
+      }
+    },
+    "action_use_tool": {
+      "type": "object", "additionalProperties": false, "required": ["type", "params"],
+      "properties": {
+        "type": { "const": "use_tool" },
+        "params": {
+          "type": "object", "additionalProperties": false, "required": ["tool"],
+          "properties": { "tool": { "$ref": "#/$defs/ident" } }
+        }
+      }
+    },
+    "action_answer_format": {
+      "type": "object", "additionalProperties": false, "required": ["type", "params"],
+      "properties": {
+        "type": { "const": "answer_format" },
+        "params": {
+          "type": "object", "additionalProperties": false, "required": ["format"],
+          "properties": { "format": { "enum": ["list", "table", "prose", "code"] } }
+        }
+      }
+    },
+    "action_answer_length": {
+      "type": "object", "additionalProperties": false, "required": ["type", "params"],
+      "properties": {
+        "type": { "const": "answer_length" },
+        "params": {
+          "type": "object", "additionalProperties": false, "required": ["length"],
+          "properties": { "length": { "enum": ["short", "medium", "long"] } }
+        }
+      }
+    },
+    "action_ask_first": {
+      "type": "object", "additionalProperties": false, "required": ["type", "params"],
+      "properties": {
+        "type": { "const": "ask_first" },
+        "params": {
+          "type": "object", "additionalProperties": false, "required": ["topic"],
+          "properties": { "topic": { "$ref": "#/$defs/label" } }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "template": "habit/0",
+      "trigger": { "keyword": "饮品" },
+      "action": { "type": "suggest_item", "params": { "category": "饮品", "item": "绿茶" } },
+      "outcomes": { "success": 2, "failure": 0, "unknown": 0 },
+      "sources": ["demo:000001.jsonl#L2-L2@59a25bbe", "demo:000001.jsonl#L5-L5@619c0eaf"]
+    },
+    {
+      "template": "habit/0",
+      "trigger": { "all": [{ "task_type": "code-review" }, { "session_tag": "work" }] },
+      "action": { "type": "answer_format", "params": { "format": "list" } },
+      "outcomes": { "success": 1, "failure": 1, "unknown": 1 },
+      "sources": ["demo:000001.jsonl#L3-L3@0316a3ee", "demo:000001.jsonl#L7-L7@00000000", "demo:000001.jsonl#L9-L9@00000000"]
+    }
+  ]
+}

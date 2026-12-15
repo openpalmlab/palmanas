@@ -1,0 +1,33 @@
+{
+  "name": "palmanas",
+  "version": "0.0.0",
+  "description": "Event-sourced memory architecture for LLM agents, modeled on the Yogacara eight consciousnesses (research project).",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "bin": {
+    "palmanas": "src/cli/palmanas.mjs"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "secrets:scan": "node scripts/gitleaks.mjs scan",
+    "secrets:selftest": "node scripts/gitleaks.mjs selftest",
+    "eval:lme": "node eval/longmemeval/run.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "ajv": "8.20.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "eslint": "10.15.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.2",
+    "vitest": "5.1.0"
+  }
+}

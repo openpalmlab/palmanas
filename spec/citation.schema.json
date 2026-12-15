@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://palmanas.invalid/spec/citation.schema.json",
+  "title": "Citation of log records",
+  "description": "<ns>:<segment>#L<start>-L<end>@<sha8>. Lines are 1-based within the segment, start <= end, no leading zeros. sha8: for one line, the first 8 hex of that record's payload_commit; for a range, the first 8 hex of sha256 over the payload_commits joined with LF. start <= end is checked in code.",
+  "type": "string",
+  "pattern": "^[a-z0-9][a-z0-9-]{0,62}:[0-9]{6}\\.jsonl#L[1-9][0-9]{0,15}-L[1-9][0-9]{0,15}@[0-9a-f]{8}$",
+  "examples": ["demo:000001.jsonl#L3-L3@0316a3ee", "demo:000001.jsonl#L1-L3@fc39727f"]
+}

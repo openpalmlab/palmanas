@@ -1,0 +1,116 @@
+{
+  "description": "Synthetic activation-condition cases (spec/README.md section 3). Every valid case lists its expected value under each named context. Invalid cases list the rejection code and JSON Pointer.",
+  "contexts": {
+    "base": {
+      "ns": "demo",
+      "session_tags": ["work", "late"],
+      "task_type": "code-review",
+      "now": "2026-03-15T12:00:00.000Z",
+      "query": "Please REVIEW the café-menu for Ｔｅａ and 绿茶 pricing (v2)",
+      "entities": ["repo:example", "user:demo"]
+    },
+    "empty": {},
+    "drinks": { "ns": "demo", "now": "2026-03-15T12:00:00.000Z", "query": "今天推荐一款饮品吧" }
+  },
+  "valid": [
+    { "name": "spec example: keyword 茶", "condition": { "keyword": "茶" }, "expect": { "base": true, "empty": false, "drinks": false } },
+    {
+      "name": "spec example: nested all/any/not",
+      "condition": {
+        "all": [
+          { "task_type": "code-review" },
+          { "any": [{ "session_tag": "work" }, { "entity": "repo:example" }] },
+          { "not": { "time": { "to": "2026-01-01T00:00:00.000Z" } } }
+        ]
+      },
+      "expect": { "base": true, "empty": false, "drinks": false }
+    },
+    { "name": "seed/records vector: keyword 饮品", "condition": { "keyword": "饮品" }, "expect": { "base": false, "empty": false, "drinks": true } },
+    { "name": "rules vector: keyword 住址", "condition": { "keyword": "住址" }, "expect": { "base": false, "empty": false, "drinks": false } },
+    { "name": "ns equal", "condition": { "ns": "demo" }, "expect": { "base": true, "empty": false, "drinks": true } },
+    { "name": "ns different", "condition": { "ns": "other-ns" }, "expect": { "base": false, "empty": false, "drinks": false } },
+    { "name": "not ns: missing ns is false, negated true", "condition": { "not": { "ns": "other-ns" } }, "expect": { "base": true, "empty": true, "drinks": true } },
+    { "name": "session_tag present", "condition": { "session_tag": "work" }, "expect": { "base": true, "empty": false, "drinks": false } },
+    { "name": "session_tag compares matching forms (case folded)", "condition": { "session_tag": "WORK" }, "expect": { "base": true, "empty": false, "drinks": false } },
+    { "name": "session_tag still needs the same text", "condition": { "session_tag": "work late" }, "expect": { "base": false, "empty": false, "drinks": false } },
+    { "name": "task_type equal", "condition": { "task_type": "code-review" }, "expect": { "base": true, "empty": false, "drinks": false } },
+    { "name": "not task_type: no task type in context", "condition": { "not": { "task_type": "code-review" } }, "expect": { "base": false, "empty": true, "drinks": true } },
+    { "name": "entity present", "condition": { "entity": "repo:example" }, "expect": { "base": true, "empty": false, "drinks": false } },
+    { "name": "entity compares matching forms (case folded)", "condition": { "entity": "Repo:Example" }, "expect": { "base": true, "empty": false, "drinks": false } },
+    { "name": "entity compares matching forms (fullwidth)", "condition": { "entity": "\uff32\uff45\uff50\uff4f:example" }, "expect": { "base": true, "empty": false, "drinks": false } },
+    { "name": "task_type compares matching forms", "condition": { "task_type": "Code-Review" }, "expect": { "base": true, "empty": false, "drinks": false } },
+    { "name": "not entity: folded match stays a match under not", "condition": { "not": { "entity": "REPO:EXAMPLE" } }, "expect": { "base": false, "empty": true, "drinks": true } },
+    { "name": "time from is inclusive", "condition": { "time": { "from": "2026-03-15T12:00:00.000Z" } }, "expect": { "base": true, "empty": false, "drinks": true } },
+    { "name": "time to is exclusive", "condition": { "time": { "to": "2026-03-15T12:00:00.000Z" } }, "expect": { "base": false, "empty": false, "drinks": false } },
+    {
+      "name": "time two-sided window",
+      "condition": { "time": { "from": "2026-03-15T11:59:59.999Z", "to": "2026-03-15T12:00:00.001Z" } },
+      "expect": { "base": true, "empty": false, "drinks": true }
+    },
+    {
+      "name": "time empty window (from = to) is never true",
+      "condition": { "time": { "from": "2026-03-15T12:00:00.000Z", "to": "2026-03-15T12:00:00.000Z" } },
+      "expect": { "base": false, "empty": false, "drinks": false }
+    },
+    { "name": "leap day is a valid bound", "condition": { "time": { "from": "2024-02-29T00:00:00.000Z" } }, "expect": { "base": true, "empty": false, "drinks": true } },
+    { "name": "not time: missing now is false, negated true", "condition": { "not": { "time": { "to": "2026-01-01T00:00:00.000Z" } } }, "expect": { "base": true, "empty": true, "drinks": true } },
+    { "name": "keyword: case folded", "condition": { "keyword": "review" }, "expect": { "base": true, "empty": false, "drinks": false } },
+    { "name": "keyword: ASCII is whole word only", "condition": { "keyword": "rev" }, "expect": { "base": false, "empty": false, "drinks": false } },
+    { "name": "keyword: fullwidth query folds by NFKC", "condition": { "keyword": "tea" }, "expect": { "base": true, "empty": false, "drinks": false } },
+    { "name": "keyword: fullwidth keyword folds to ASCII whole word", "condition": { "keyword": "ＴＥＡ" }, "expect": { "base": true, "empty": false, "drinks": false } },
+    { "name": "keyword: cafe does not match café", "condition": { "keyword": "cafe" }, "expect": { "base": false, "empty": false, "drinks": false } },
+    { "name": "keyword: é is not ASCII alphanumeric, so caf is a whole word", "condition": { "keyword": "caf" }, "expect": { "base": true, "empty": false, "drinks": false } },
+    { "name": "keyword: non-ASCII keyword is a substring", "condition": { "keyword": "Café" }, "expect": { "base": true, "empty": false, "drinks": false } },
+    { "name": "keyword: decomposed é composes under NFKC", "condition": { "keyword": "café" }, "expect": { "base": true, "empty": false, "drinks": false } },
+    { "name": "keyword: alphanumeric word with digit", "condition": { "keyword": "V2" }, "expect": { "base": true, "empty": false, "drinks": false } },
+    { "name": "keyword: digit inside a word is not a whole word", "condition": { "keyword": "2" }, "expect": { "base": false, "empty": false, "drinks": false } },
+    { "name": "keyword: mixed-script phrase is a substring", "condition": { "keyword": "绿茶 pricing" }, "expect": { "base": true, "empty": false, "drinks": false } },
+    { "name": "keyword: substring that is absent", "condition": { "keyword": "茶p" }, "expect": { "base": false, "empty": false, "drinks": false } },
+    { "name": "keyword: phrase with a space matches as a substring", "condition": { "keyword": "for ｔｅａ" }, "expect": { "base": true, "empty": false, "drinks": false } },
+    { "name": "keyword: fullwidth brackets fold under NFKC", "condition": { "keyword": "（v2）" }, "expect": { "base": true, "empty": false, "drinks": false } },
+    { "name": "any: one true child", "condition": { "any": [{ "ns": "other-ns" }, { "keyword": "review" }] }, "expect": { "base": true, "empty": false, "drinks": false } },
+    { "name": "all: one false child", "condition": { "all": [{ "ns": "demo" }, { "keyword": "cafe" }] }, "expect": { "base": false, "empty": false, "drinks": false } },
+    { "name": "double negation", "condition": { "not": { "not": { "session_tag": "work" } } }, "expect": { "base": true, "empty": false, "drinks": false } }
+  ],
+  "lists": [
+    { "name": "empty list is unconditional", "conditions": [], "expect": { "base": true, "empty": true, "drinks": true } },
+    { "name": "entries are ANDed", "conditions": [{ "keyword": "饮品" }, { "ns": "demo" }], "expect": { "base": false, "empty": false, "drinks": true } },
+    { "name": "seed.schema example list", "conditions": [{ "keyword": "饮品" }], "expect": { "base": false, "empty": false, "drinks": true } }
+  ],
+  "invalid": [
+    { "name": "unknown atom (code)", "condition": { "code": "return true" }, "code": "unknown_field", "path": "/code" },
+    { "name": "unknown atom (llm)", "condition": { "llm": "is the user sad?" }, "code": "unknown_field", "path": "/llm" },
+    { "name": "unknown atom (regex)", "condition": { "regex": ".*" }, "code": "unknown_field", "path": "/regex" },
+    { "name": "__proto__ key", "condition": { "__proto__": { "keyword": "x" } }, "code": "unknown_field", "path": "/__proto__" },
+    { "name": "two keys in one node", "condition": { "keyword": "a", "entity": "b" }, "code": "arity", "path": "" },
+    { "name": "empty node", "condition": {}, "code": "arity", "path": "" },
+    { "name": "array as node", "condition": [], "code": "not_object", "path": "" },
+    { "name": "null as node", "condition": null, "code": "not_object", "path": "" },
+    { "name": "string as node", "condition": "keyword", "code": "not_object", "path": "" },
+    { "name": "all with no children", "condition": { "all": [] }, "code": "children", "path": "/all" },
+    { "name": "any with no children", "condition": { "any": [] }, "code": "children", "path": "/any" },
+    { "name": "all not an array", "condition": { "all": { "keyword": "a" } }, "code": "not_array", "path": "/all" },
+    { "name": "not with an array", "condition": { "not": [{ "keyword": "a" }] }, "code": "not_object", "path": "/not" },
+    { "name": "unknown field nested", "condition": { "all": [{ "ns": "demo" }, { "not": { "script": "x" } }] }, "code": "unknown_field", "path": "/all/1/not/script" },
+    { "name": "time without bounds", "condition": { "time": {} }, "code": "time_empty", "path": "/time" },
+    { "name": "time with unknown bound", "condition": { "time": { "at": "2026-01-01T00:00:00.000Z" } }, "code": "unknown_field", "path": "/time/at" },
+    { "name": "time not an object", "condition": { "time": "2026-01-01T00:00:00.000Z" }, "code": "not_object", "path": "/time" },
+    { "name": "ts without milliseconds", "condition": { "time": { "from": "2026-01-01T00:00:00Z" } }, "code": "ts", "path": "/time/from" },
+    { "name": "ts with offset", "condition": { "time": { "to": "2026-01-01T00:00:00.000+08:00" } }, "code": "ts", "path": "/time/to" },
+    { "name": "ts on a day that does not exist", "condition": { "time": { "from": "2026-02-30T00:00:00.000Z" } }, "code": "ts", "path": "/time/from", "schema_valid": true },
+    { "name": "ts on 29 February of a common year", "condition": { "time": { "from": "2025-02-29T00:00:00.000Z" } }, "code": "ts", "path": "/time/from", "schema_valid": true },
+    { "name": "ts on 31 April", "condition": { "time": { "to": "2026-04-31T00:00:00.000Z" } }, "code": "ts", "path": "/time/to", "schema_valid": true },
+    { "name": "keyword of default-ignorable code points only (empty matching form)", "condition": { "keyword": "\u00ad\u200b" }, "code": "token", "path": "/keyword", "schema_valid": true },
+    { "name": "entity of a variation selector only (empty matching form)", "condition": { "any": [{ "entity": "x" }, { "entity": "\ufe0f" }] }, "code": "token", "path": "/any/1/entity", "schema_valid": true },
+    { "name": "ts as a number", "condition": { "time": { "from": 1767225600000 } }, "code": "not_string", "path": "/time/from" },
+    { "name": "empty keyword", "condition": { "keyword": "" }, "code": "token", "path": "/keyword" },
+    { "name": "keyword as a number", "condition": { "keyword": 1 }, "code": "not_string", "path": "/keyword" },
+    { "name": "session_tag null", "condition": { "session_tag": null }, "code": "not_string", "path": "/session_tag" },
+    { "name": "entity as an array", "condition": { "entity": ["repo:example"] }, "code": "not_string", "path": "/entity" },
+    { "name": "ns uppercase", "condition": { "ns": "Demo" }, "code": "ns", "path": "/ns" },
+    { "name": "ns leading hyphen", "condition": { "ns": "-demo" }, "code": "ns", "path": "/ns" },
+    { "name": "ns underscore", "condition": { "ns": "demo_ns" }, "code": "ns", "path": "/ns" },
+    { "name": "ns empty", "condition": { "ns": "" }, "code": "ns", "path": "/ns" },
+    { "name": "ns 64 characters", "condition": { "ns": "a123456789012345678901234567890123456789012345678901234567890123" }, "code": "ns", "path": "/ns" }
+  ]
+}

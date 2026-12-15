@@ -1,0 +1,24 @@
+{
+  "description": "Strict reader for log lines (spec/README.md section 1). 'text' is one line without its LF. Accepted cases give the parsed value; rejected cases give the error code.",
+  "cases": [
+    { "name": "plain object", "text": "{\"a\":1,\"b\":[true,false,null,\"x\"]}", "value": { "a": 1, "b": [true, false, null, "x"] } },
+    { "name": "max safe integer", "text": "[9007199254740991,-9007199254740991,0]", "value": [9007199254740991, -9007199254740991, 0] },
+    { "name": "whitespace", "text": " { \"a\" : [ ] } ", "value": { "a": [] } },
+    { "name": "escapes", "text": "[\"\\u00e9\\n\\\"\\\\\\/\\ud83d\\ude00\"]", "value": ["\u00e9\n\"\\/\ud83d\ude00"] },
+    { "name": "duplicate key", "text": "{\"a\":1,\"a\":2}", "error": "duplicate_key" },
+    { "name": "duplicate key after unescaping", "text": "{\"a\":1,\"\\u0061\":2}", "error": "duplicate_key" },
+    { "name": "integer above 2^53-1", "text": "[9007199254740992]", "error": "integer_range" },
+    { "name": "integer below -(2^53-1)", "text": "[-9007199254740993]", "error": "integer_range" },
+    { "name": "fraction", "text": "[0.7]", "error": "not_integer" },
+    { "name": "exponent", "text": "[1e3]", "error": "not_integer" },
+    { "name": "negative zero", "text": "[-0]", "error": "not_integer" },
+    { "name": "leading zero", "text": "[01]", "error": "syntax" },
+    { "name": "lone surrogate", "text": "[\"\\ud800\"]", "error": "invalid_unicode" },
+    { "name": "raw control character", "text": "[\"a\u0001\"]", "error": "syntax" },
+    { "name": "trailing comma", "text": "[1,]", "error": "syntax" },
+    { "name": "trailing data", "text": "{} {}", "error": "syntax" },
+    { "name": "byte order mark", "text": "\ufeff{}", "error": "syntax" },
+    { "name": "nesting deeper than 32", "text": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]", "error": "depth" },
+    { "name": "nesting of exactly 32", "text": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]", "value": [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]] }
+  ]
+}

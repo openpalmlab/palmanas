@@ -1,0 +1,31 @@
+name: pr-title
+
+# The squash commit takes the PR title as its subject, so a task ID from a
+# private tracker in the title would end up in public history. Runs again when
+# the title is edited.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  title:
+    name: PR title has no task ID
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Reject titles matching T (either case) + six digits + "-" + number
+        env:
+          # Passed through the environment, never interpolated into the script.
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if printf '%s' "$PR_TITLE" | grep -Eiq 'T[0-9]{6}-[0-9]+'; then
+            echo "::error::PR title contains a task ID (T + six digits + '-' + number); remove it, the squash commit uses the title as its subject."
+            exit 1
+          fi
+          echo "PR title ok"

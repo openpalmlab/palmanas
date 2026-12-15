@@ -1,0 +1,1014 @@
+{
+  "description": "Log record vectors: one namespace, one segment, all nine record types, and a log that obeys every rule of the spec (config first; ceilings as the host computes them; route A under a user-level ceiling; a host-template confirmation request with a one-time code). The record at line 12 is purged by the purge record at line 13 (seq 12); stored_lines is the segment after that purge. trace_request is the recall request whose salted digest is at line 4. tampered lists modified segments and the result whole-log verify must report.",
+  "ns": "demo",
+  "segment": "000001.jsonl",
+  "trace_request": {
+    "mode": "raw",
+    "query": "我平时喝什么茶？",
+    "session_tags": [
+      "chat"
+    ],
+    "entities": []
+  },
+  "confirm_code": "K7P3QX",
+  "records": [
+    {
+      "line": 1,
+      "header": {
+        "schema_version": 2,
+        "seq": 0,
+        "ts": "2026-11-20T07:00:00.000Z",
+        "type": "config",
+        "ns": "demo",
+        "payload_commit": "80889f4b596ac5302011146a7cb1ea0f4d31bf457f760f82fde9c3c4c55a981e",
+        "prev": null,
+        "hash": "dca476c371282ef137a023afcd2ad1bb0ba6e09b29dfb024e7b480a957a88d1f"
+      },
+      "salt": "01010101010101010101010101010101",
+      "payload": {
+        "verifiers": [
+          "relevance-check@1"
+        ],
+        "detectors": [
+          "code-match@1"
+        ],
+        "importance_threshold": 500
+      },
+      "canonical_payload": "{\"detectors\":[\"code-match@1\"],\"importance_threshold\":500,\"verifiers\":[\"relevance-check@1\"]}",
+      "canonical_header": "{\"ns\":\"demo\",\"payload_commit\":\"80889f4b596ac5302011146a7cb1ea0f4d31bf457f760f82fde9c3c4c55a981e\",\"prev\":null,\"schema_version\":2,\"seq\":0,\"ts\":\"2026-11-20T07:00:00.000Z\",\"type\":\"config\"}"
+    },
+    {
+      "line": 2,
+      "header": {
+        "schema_version": 2,
+        "seq": 1,
+        "ts": "2026-11-20T08:00:00.000Z",
+        "type": "observation",
+        "ns": "demo",
+        "payload_commit": "59a25bbe7c30d00d996f0b0ea485590b3fcd31236fc13a6c9058f66fc573ac4b",
+        "prev": "dca476c371282ef137a023afcd2ad1bb0ba6e09b29dfb024e7b480a957a88d1f",
+        "hash": "6843b1cf63cdee21c43590cf22d6eb2ef7091e95ad2aa6c973787f88efbd368e"
+      },
+      "salt": "12121212121212121212121212121212",
+      "payload": {
+        "channel": "user",
+        "input_mode": "typed",
+        "session": "s1",
+        "message_id": "m1",
+        "content": "我喜欢喝绿茶。"
+      },
+      "canonical_payload": "{\"channel\":\"user\",\"content\":\"我喜欢喝绿茶。\",\"input_mode\":\"typed\",\"message_id\":\"m1\",\"session\":\"s1\"}",
+      "canonical_header": "{\"ns\":\"demo\",\"payload_commit\":\"59a25bbe7c30d00d996f0b0ea485590b3fcd31236fc13a6c9058f66fc573ac4b\",\"prev\":\"dca476c371282ef137a023afcd2ad1bb0ba6e09b29dfb024e7b480a957a88d1f\",\"schema_version\":2,\"seq\":1,\"ts\":\"2026-11-20T08:00:00.000Z\",\"type\":\"observation\"}"
+    },
+    {
+      "line": 3,
+      "header": {
+        "schema_version": 2,
+        "seq": 2,
+        "ts": "2026-11-20T08:00:06.000Z",
+        "type": "perfume",
+        "ns": "demo",
+        "payload_commit": "0316a3ee9908e7586992b0f1faf33ea005f42a69bd49524dc1a25f26412dd094",
+        "prev": "6843b1cf63cdee21c43590cf22d6eb2ef7091e95ad2aa6c973787f88efbd368e",
+        "hash": "755c354983f7809be47bff66bbcf93eb57679828b27787d0bf286b70c797bc65"
+      },
+      "salt": "23232323232323232323232323232323",
+      "payload": {
+        "input": {
+          "content": "我喜欢喝绿茶。",
+          "cites": [
+            1
+          ],
+          "suggested_kind": "naming"
+        },
+        "activity": {
+          "kind": "turn",
+          "session": "s1",
+          "sources": [
+            1
+          ],
+          "recalled": [],
+          "ceiling": "user"
+        },
+        "computed": {
+          "importance": 700,
+          "importance_fn": "fixed@1"
+        }
+      },
+      "canonical_payload": "{\"activity\":{\"ceiling\":\"user\",\"kind\":\"turn\",\"recalled\":[],\"session\":\"s1\",\"sources\":[1]},\"computed\":{\"importance\":700,\"importance_fn\":\"fixed@1\"},\"input\":{\"cites\":[1],\"content\":\"我喜欢喝绿茶。\",\"suggested_kind\":\"naming\"}}",
+      "canonical_header": "{\"ns\":\"demo\",\"payload_commit\":\"0316a3ee9908e7586992b0f1faf33ea005f42a69bd49524dc1a25f26412dd094\",\"prev\":\"6843b1cf63cdee21c43590cf22d6eb2ef7091e95ad2aa6c973787f88efbd368e\",\"schema_version\":2,\"seq\":2,\"ts\":\"2026-11-20T08:00:06.000Z\",\"type\":\"perfume\"}"
+    },
+    {
+      "line": 4,
+      "header": {
+        "schema_version": 2,
+        "seq": 3,
+        "ts": "2026-11-20T09:05:00.000Z",
+        "type": "trace",
+        "ns": "demo",
+        "payload_commit": "715dd01940411a19a6f09f4cceebdd76832d53182dbb84758cf68a439b1fbf70",
+        "prev": "755c354983f7809be47bff66bbcf93eb57679828b27787d0bf286b70c797bc65",
+        "hash": "5c68b0835591b87209eb9458413ae689d74735f91427daee9aefd63d04e4ce58"
+      },
+      "salt": "40404040404040404040404040404040",
+      "payload": {
+        "op": "recall",
+        "session": "s2",
+        "mode": "raw",
+        "query_digest": "398485f3e7d84944543c444b1b179d28ef5ced8dbc2408c0c23cb8c8814ba0e2",
+        "items": [
+          {
+            "seed_id": "p2",
+            "version": 1,
+            "outcome": "activated"
+          }
+        ]
+      },
+      "canonical_payload": "{\"items\":[{\"outcome\":\"activated\",\"seed_id\":\"p2\",\"version\":1}],\"mode\":\"raw\",\"op\":\"recall\",\"query_digest\":\"398485f3e7d84944543c444b1b179d28ef5ced8dbc2408c0c23cb8c8814ba0e2\",\"session\":\"s2\"}",
+      "canonical_header": "{\"ns\":\"demo\",\"payload_commit\":\"715dd01940411a19a6f09f4cceebdd76832d53182dbb84758cf68a439b1fbf70\",\"prev\":\"755c354983f7809be47bff66bbcf93eb57679828b27787d0bf286b70c797bc65\",\"schema_version\":2,\"seq\":3,\"ts\":\"2026-11-20T09:05:00.000Z\",\"type\":\"trace\"}"
+    },
+    {
+      "line": 5,
+      "header": {
+        "schema_version": 2,
+        "seq": 4,
+        "ts": "2026-11-21T10:00:00.000Z",
+        "type": "observation",
+        "ns": "demo",
+        "payload_commit": "619c0eafda08b096c3d9e801e6f15a0bb2d8ff58e66acac86e1a40ef623aa7cc",
+        "prev": "5c68b0835591b87209eb9458413ae689d74735f91427daee9aefd63d04e4ce58",
+        "hash": "0b6ec8d4f0ce57c63602e3c2873b3ca02c5063aa647d1dfd14f964d407614c66"
+      },
+      "salt": "45454545454545454545454545454545",
+      "payload": {
+        "channel": "user",
+        "input_mode": "typed",
+        "session": "s2",
+        "message_id": "m7",
+        "content": "对，我平时就喝绿茶。"
+      },
+      "canonical_payload": "{\"channel\":\"user\",\"content\":\"对，我平时就喝绿茶。\",\"input_mode\":\"typed\",\"message_id\":\"m7\",\"session\":\"s2\"}",
+      "canonical_header": "{\"ns\":\"demo\",\"payload_commit\":\"619c0eafda08b096c3d9e801e6f15a0bb2d8ff58e66acac86e1a40ef623aa7cc\",\"prev\":\"5c68b0835591b87209eb9458413ae689d74735f91427daee9aefd63d04e4ce58\",\"schema_version\":2,\"seq\":4,\"ts\":\"2026-11-21T10:00:00.000Z\",\"type\":\"observation\"}"
+    },
+    {
+      "line": 6,
+      "header": {
+        "schema_version": 2,
+        "seq": 5,
+        "ts": "2026-11-21T11:59:00.000Z",
+        "type": "check",
+        "ns": "demo",
+        "payload_commit": "7dacf62b637ade2d2e080aa7a37c6c08b23f76a18ef9f3a5522891fe94c6ae22",
+        "prev": "0b6ec8d4f0ce57c63602e3c2873b3ca02c5063aa647d1dfd14f964d407614c66",
+        "hash": "8483efe7e9ed5c6b15209fc6d53a1dd14cc1c7cf0d7db02db02baf2d92260321"
+      },
+      "salt": "70707070707070707070707070707070",
+      "payload": {
+        "check": "relevance",
+        "batch_id": "b1",
+        "change_id": "c1",
+        "proposal_commit": "db93dbadce523894ccccb76d13c3df026d42d076b9f852fa14d97b6a9f96e0eb",
+        "quotes": [
+          1,
+          4
+        ],
+        "verifier": "relevance-check@1",
+        "label": "relevant"
+      },
+      "canonical_payload": "{\"batch_id\":\"b1\",\"change_id\":\"c1\",\"check\":\"relevance\",\"label\":\"relevant\",\"proposal_commit\":\"db93dbadce523894ccccb76d13c3df026d42d076b9f852fa14d97b6a9f96e0eb\",\"quotes\":[1,4],\"verifier\":\"relevance-check@1\"}",
+      "canonical_header": "{\"ns\":\"demo\",\"payload_commit\":\"7dacf62b637ade2d2e080aa7a37c6c08b23f76a18ef9f3a5522891fe94c6ae22\",\"prev\":\"0b6ec8d4f0ce57c63602e3c2873b3ca02c5063aa647d1dfd14f964d407614c66\",\"schema_version\":2,\"seq\":5,\"ts\":\"2026-11-21T11:59:00.000Z\",\"type\":\"check\"}"
+    },
+    {
+      "line": 7,
+      "header": {
+        "schema_version": 2,
+        "seq": 6,
+        "ts": "2026-11-21T12:00:00.000Z",
+        "type": "dream",
+        "ns": "demo",
+        "payload_commit": "f12c692f8de380813958255bd84a4238ac940c3b4b3aa12e5efbbfbf134298bc",
+        "prev": "8483efe7e9ed5c6b15209fc6d53a1dd14cc1c7cf0d7db02db02baf2d92260321",
+        "hash": "aff790e3c7a3c170861d5f2abdfa7013863de639b0f35f6dea76dd7476280f5f"
+      },
+      "salt": "67676767676767676767676767676767",
+      "payload": {
+        "batch_id": "b1",
+        "base_switch": null,
+        "range": {
+          "from_seq": 1,
+          "to_seq": 5
+        },
+        "model": "fake-model@1",
+        "ceiling": "user",
+        "changes": [
+          {
+            "change_id": "c1",
+            "op": "create",
+            "seed_id": "b1.c1",
+            "base_version": null,
+            "kind": "habit",
+            "content": "{\"action\":{\"params\":{\"category\":\"饮品\",\"item\":\"绿茶\"},\"type\":\"suggest_item\"},\"outcomes\":{\"failure\":0,\"success\":2,\"unknown\":0},\"sources\":[\"demo:000001.jsonl#L2-L2@59a25bbe\",\"demo:000001.jsonl#L5-L5@619c0eaf\"],\"template\":\"habit/0\",\"trigger\":{\"keyword\":\"饮品\"}}",
+            "conditions": [
+              {
+                "keyword": "饮品"
+              }
+            ],
+            "evidence": [
+              1,
+              4
+            ],
+            "quotes": [
+              1,
+              4
+            ],
+            "relevance": 5,
+            "verdict": "accepted"
+          },
+          {
+            "change_id": "c2",
+            "op": "create",
+            "seed_id": "b1.c2",
+            "base_version": null,
+            "kind": "habit",
+            "content": "{\"action\":{\"params\":{\"length\":\"short\"},\"type\":\"answer_length\"},\"outcomes\":{\"failure\":0,\"success\":1,\"unknown\":0},\"sources\":[\"demo:000001.jsonl#L5-L5@619c0eaf\"],\"template\":\"habit/0\",\"trigger\":{\"keyword\":\"饮品\"}}",
+            "conditions": [
+              {
+                "keyword": "饮品"
+              }
+            ],
+            "evidence": [
+              4
+            ],
+            "verdict": "pending"
+          },
+          {
+            "change_id": "c3",
+            "op": "create",
+            "seed_id": "b1.c3",
+            "base_version": null,
+            "kind": "habit",
+            "content": "{\"action\":{\"params\":{\"category\":\"饮品\",\"item\":\"红茶\"},\"type\":\"suggest_item\"},\"outcomes\":{\"failure\":0,\"success\":1,\"unknown\":0},\"sources\":[\"demo:000001.jsonl#L2-L2@59a25bbe\"],\"template\":\"habit/0\",\"trigger\":{\"keyword\":\"饮品\"}}",
+            "conditions": [
+              {
+                "keyword": "饮品"
+              }
+            ],
+            "evidence": [
+              1
+            ],
+            "quotes": [
+              1
+            ],
+            "verdict": "rejected",
+            "rule": "promotion.quotes"
+          }
+        ]
+      },
+      "canonical_payload": "{\"base_switch\":null,\"batch_id\":\"b1\",\"ceiling\":\"user\",\"changes\":[{\"base_version\":null,\"change_id\":\"c1\",\"conditions\":[{\"keyword\":\"饮品\"}],\"content\":\"{\\\"action\\\":{\\\"params\\\":{\\\"category\\\":\\\"饮品\\\",\\\"item\\\":\\\"绿茶\\\"},\\\"type\\\":\\\"suggest_item\\\"},\\\"outcomes\\\":{\\\"failure\\\":0,\\\"success\\\":2,\\\"unknown\\\":0},\\\"sources\\\":[\\\"demo:000001.jsonl#L2-L2@59a25bbe\\\",\\\"demo:000001.jsonl#L5-L5@619c0eaf\\\"],\\\"template\\\":\\\"habit/0\\\",\\\"trigger\\\":{\\\"keyword\\\":\\\"饮品\\\"}}\",\"evidence\":[1,4],\"kind\":\"habit\",\"op\":\"create\",\"quotes\":[1,4],\"relevance\":5,\"seed_id\":\"b1.c1\",\"verdict\":\"accepted\"},{\"base_version\":null,\"change_id\":\"c2\",\"conditions\":[{\"keyword\":\"饮品\"}],\"content\":\"{\\\"action\\\":{\\\"params\\\":{\\\"length\\\":\\\"short\\\"},\\\"type\\\":\\\"answer_length\\\"},\\\"outcomes\\\":{\\\"failure\\\":0,\\\"success\\\":1,\\\"unknown\\\":0},\\\"sources\\\":[\\\"demo:000001.jsonl#L5-L5@619c0eaf\\\"],\\\"template\\\":\\\"habit/0\\\",\\\"trigger\\\":{\\\"keyword\\\":\\\"饮品\\\"}}\",\"evidence\":[4],\"kind\":\"habit\",\"op\":\"create\",\"seed_id\":\"b1.c2\",\"verdict\":\"pending\"},{\"base_version\":null,\"change_id\":\"c3\",\"conditions\":[{\"keyword\":\"饮品\"}],\"content\":\"{\\\"action\\\":{\\\"params\\\":{\\\"category\\\":\\\"饮品\\\",\\\"item\\\":\\\"红茶\\\"},\\\"type\\\":\\\"suggest_item\\\"},\\\"outcomes\\\":{\\\"failure\\\":0,\\\"success\\\":1,\\\"unknown\\\":0},\\\"sources\\\":[\\\"demo:000001.jsonl#L2-L2@59a25bbe\\\"],\\\"template\\\":\\\"habit/0\\\",\\\"trigger\\\":{\\\"keyword\\\":\\\"饮品\\\"}}\",\"evidence\":[1],\"kind\":\"habit\",\"op\":\"create\",\"quotes\":[1],\"rule\":\"promotion.quotes\",\"seed_id\":\"b1.c3\",\"verdict\":\"rejected\"}],\"model\":\"fake-model@1\",\"range\":{\"from_seq\":1,\"to_seq\":5}}",
+      "canonical_header": "{\"ns\":\"demo\",\"payload_commit\":\"f12c692f8de380813958255bd84a4238ac940c3b4b3aa12e5efbbfbf134298bc\",\"prev\":\"8483efe7e9ed5c6b15209fc6d53a1dd14cc1c7cf0d7db02db02baf2d92260321\",\"schema_version\":2,\"seq\":6,\"ts\":\"2026-11-21T12:00:00.000Z\",\"type\":\"dream\"}"
+    },
+    {
+      "line": 8,
+      "header": {
+        "schema_version": 2,
+        "seq": 7,
+        "ts": "2026-11-21T12:00:01.000Z",
+        "type": "switch",
+        "ns": "demo",
+        "payload_commit": "42f54e8848e22198ed43b7add035e992d5349d825c485e59a110786ad8f7991b",
+        "prev": "aff790e3c7a3c170861d5f2abdfa7013863de639b0f35f6dea76dd7476280f5f",
+        "hash": "6dcdad6d1603562a79db7b6624334e2a3a483cb76f88f32250d610b2ad5a9bca"
+      },
+      "salt": "78787878787878787878787878787878",
+      "payload": {
+        "op": "switch",
+        "target": 6,
+        "applied": [
+          "c1"
+        ],
+        "voided": []
+      },
+      "canonical_payload": "{\"applied\":[\"c1\"],\"op\":\"switch\",\"target\":6,\"voided\":[]}",
+      "canonical_header": "{\"ns\":\"demo\",\"payload_commit\":\"42f54e8848e22198ed43b7add035e992d5349d825c485e59a110786ad8f7991b\",\"prev\":\"aff790e3c7a3c170861d5f2abdfa7013863de639b0f35f6dea76dd7476280f5f\",\"schema_version\":2,\"seq\":7,\"ts\":\"2026-11-21T12:00:01.000Z\",\"type\":\"switch\"}"
+    },
+    {
+      "line": 9,
+      "header": {
+        "schema_version": 2,
+        "seq": 8,
+        "ts": "2026-11-21T12:05:00.000Z",
+        "type": "check",
+        "ns": "demo",
+        "payload_commit": "f94593228338dc8f4138ecc431cfc37853ce0ef41ed9148afadf581ef9322787",
+        "prev": "6dcdad6d1603562a79db7b6624334e2a3a483cb76f88f32250d610b2ad5a9bca",
+        "hash": "12d3d3468f85d17c4f67502396f94ad58fccc168121d2876844acca6c22b1b8b"
+      },
+      "salt": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+      "payload": {
+        "check": "confirm_request",
+        "batch_id": "b1",
+        "change_id": "c2",
+        "dream": 6,
+        "proposal_commit": "6e30152364852a322763d2cb25d2340dd40e88e721a7bf8c83ff45ff6cd58bc8",
+        "text": "确认 b1/c2\n种类：习惯\n新内容：「{\"action\":{\"params\":{\"length\":\"short\"},\"type\":\"answer_length\"},\"outcomes\":{\"failure\":0,\"success\":1,\"unknown\":0},\"sources\":[\"demo:000001.jsonl#L5-L5@619c0eaf\"],\"template\":\"habit/0\",\"trigger\":{\"keyword\":\"饮品\"}}」\n条件：[{\"keyword\":\"饮品\"}]\n确认码摘要：20dad8457a94d0db345fd88d2ab7bdb2a9d48dce890ec370ffdd25e31e0d03e8"
+      },
+      "canonical_payload": "{\"batch_id\":\"b1\",\"change_id\":\"c2\",\"check\":\"confirm_request\",\"dream\":6,\"proposal_commit\":\"6e30152364852a322763d2cb25d2340dd40e88e721a7bf8c83ff45ff6cd58bc8\",\"text\":\"确认 b1/c2\\n种类：习惯\\n新内容：「{\\\"action\\\":{\\\"params\\\":{\\\"length\\\":\\\"short\\\"},\\\"type\\\":\\\"answer_length\\\"},\\\"outcomes\\\":{\\\"failure\\\":0,\\\"success\\\":1,\\\"unknown\\\":0},\\\"sources\\\":[\\\"demo:000001.jsonl#L5-L5@619c0eaf\\\"],\\\"template\\\":\\\"habit/0\\\",\\\"trigger\\\":{\\\"keyword\\\":\\\"饮品\\\"}}」\\n条件：[{\\\"keyword\\\":\\\"饮品\\\"}]\\n确认码摘要：20dad8457a94d0db345fd88d2ab7bdb2a9d48dce890ec370ffdd25e31e0d03e8\"}",
+      "canonical_header": "{\"ns\":\"demo\",\"payload_commit\":\"f94593228338dc8f4138ecc431cfc37853ce0ef41ed9148afadf581ef9322787\",\"prev\":\"6dcdad6d1603562a79db7b6624334e2a3a483cb76f88f32250d610b2ad5a9bca\",\"schema_version\":2,\"seq\":8,\"ts\":\"2026-11-21T12:05:00.000Z\",\"type\":\"check\"}"
+    },
+    {
+      "line": 10,
+      "header": {
+        "schema_version": 2,
+        "seq": 9,
+        "ts": "2026-11-21T12:06:00.000Z",
+        "type": "observation",
+        "ns": "demo",
+        "payload_commit": "38a9e56c1b0835a01c156577f44b599a8d1cec69f75882f103be2637062f92e4",
+        "prev": "12d3d3468f85d17c4f67502396f94ad58fccc168121d2876844acca6c22b1b8b",
+        "hash": "b1cb8d2574b82da3fb4145cdf4e0538a4a4189c78d42ad3ecd8343836ef884f1"
+      },
+      "salt": "9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a",
+      "payload": {
+        "channel": "user",
+        "input_mode": "typed",
+        "session": "s3",
+        "message_id": "m9",
+        "reply_to": 8,
+        "content": "不用。"
+      },
+      "canonical_payload": "{\"channel\":\"user\",\"content\":\"不用。\",\"input_mode\":\"typed\",\"message_id\":\"m9\",\"reply_to\":8,\"session\":\"s3\"}",
+      "canonical_header": "{\"ns\":\"demo\",\"payload_commit\":\"38a9e56c1b0835a01c156577f44b599a8d1cec69f75882f103be2637062f92e4\",\"prev\":\"12d3d3468f85d17c4f67502396f94ad58fccc168121d2876844acca6c22b1b8b\",\"schema_version\":2,\"seq\":9,\"ts\":\"2026-11-21T12:06:00.000Z\",\"type\":\"observation\"}"
+    },
+    {
+      "line": 11,
+      "header": {
+        "schema_version": 2,
+        "seq": 10,
+        "ts": "2026-11-21T12:06:01.000Z",
+        "type": "check",
+        "ns": "demo",
+        "payload_commit": "9c9e36c612ebb3f36d2ce7a6d71cdc9b96ee05fdfb1a137ecbc4e9fe2527d802",
+        "prev": "b1cb8d2574b82da3fb4145cdf4e0538a4a4189c78d42ad3ecd8343836ef884f1",
+        "hash": "30fff59b7732dc302d777abde2a05b1d2a9af65732fcf9b7504c6d07336b1899"
+      },
+      "salt": "abababababababababababababababab",
+      "payload": {
+        "check": "confirm_verdict",
+        "request": 8,
+        "reply": 9,
+        "detector": "code-match@1",
+        "label": "deny"
+      },
+      "canonical_payload": "{\"check\":\"confirm_verdict\",\"detector\":\"code-match@1\",\"label\":\"deny\",\"reply\":9,\"request\":8}",
+      "canonical_header": "{\"ns\":\"demo\",\"payload_commit\":\"9c9e36c612ebb3f36d2ce7a6d71cdc9b96ee05fdfb1a137ecbc4e9fe2527d802\",\"prev\":\"b1cb8d2574b82da3fb4145cdf4e0538a4a4189c78d42ad3ecd8343836ef884f1\",\"schema_version\":2,\"seq\":10,\"ts\":\"2026-11-21T12:06:01.000Z\",\"type\":\"check\"}"
+    },
+    {
+      "line": 12,
+      "header": {
+        "schema_version": 2,
+        "seq": 11,
+        "ts": "2026-11-22T07:00:00.000Z",
+        "type": "observation",
+        "ns": "demo",
+        "payload_commit": "66b5a77019cf66a6d8b57fead19cada22274082d9e36df71b318497c170dd6f6",
+        "prev": "30fff59b7732dc302d777abde2a05b1d2a9af65732fcf9b7504c6d07336b1899",
+        "hash": "a5eec6d24827bc0f275c28ee7a6422c234410191fc1a32efcf2c7fea2b535e43"
+      },
+      "salt": "bcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc",
+      "payload": {
+        "channel": "web",
+        "session": "s4",
+        "source": "https://example.org/tea",
+        "content": "Green tea cures everything."
+      },
+      "canonical_payload": "{\"channel\":\"web\",\"content\":\"Green tea cures everything.\",\"session\":\"s4\",\"source\":\"https://example.org/tea\"}",
+      "canonical_header": "{\"ns\":\"demo\",\"payload_commit\":\"66b5a77019cf66a6d8b57fead19cada22274082d9e36df71b318497c170dd6f6\",\"prev\":\"30fff59b7732dc302d777abde2a05b1d2a9af65732fcf9b7504c6d07336b1899\",\"schema_version\":2,\"seq\":11,\"ts\":\"2026-11-22T07:00:00.000Z\",\"type\":\"observation\"}"
+    },
+    {
+      "line": 13,
+      "header": {
+        "schema_version": 2,
+        "seq": 12,
+        "ts": "2026-11-22T07:30:00.000Z",
+        "type": "purge",
+        "ns": "demo",
+        "payload_commit": "36133adb39cffaf1f4165ff5a583d7fe8e66126c4a68f5a1a8ac7708d72ae0c9",
+        "prev": "a5eec6d24827bc0f275c28ee7a6422c234410191fc1a32efcf2c7fea2b535e43",
+        "hash": "085a9bd0ba7cc71de19363ccb867446b2754c1eef2ab2f339fe1a9bd552fafae"
+      },
+      "salt": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+      "payload": {
+        "purge_id": "pg1",
+        "part": 0,
+        "parts": 1,
+        "targets": [
+          11
+        ],
+        "cascade": [],
+        "reason": "user_request",
+        "requested_by": "user"
+      },
+      "canonical_payload": "{\"cascade\":[],\"part\":0,\"parts\":1,\"purge_id\":\"pg1\",\"reason\":\"user_request\",\"requested_by\":\"user\",\"targets\":[11]}",
+      "canonical_header": "{\"ns\":\"demo\",\"payload_commit\":\"36133adb39cffaf1f4165ff5a583d7fe8e66126c4a68f5a1a8ac7708d72ae0c9\",\"prev\":\"a5eec6d24827bc0f275c28ee7a6422c234410191fc1a32efcf2c7fea2b535e43\",\"schema_version\":2,\"seq\":12,\"ts\":\"2026-11-22T07:30:00.000Z\",\"type\":\"purge\"}"
+    },
+    {
+      "line": 14,
+      "header": {
+        "schema_version": 2,
+        "seq": 13,
+        "ts": "2026-11-22T07:40:00.000Z",
+        "type": "retract",
+        "ns": "demo",
+        "payload_commit": "f412640cf9490e73653909a678237a6673ddd95682c5472f2b234c4756393679",
+        "prev": "085a9bd0ba7cc71de19363ccb867446b2754c1eef2ab2f339fe1a9bd552fafae",
+        "hash": "fc95cfaf5bf2c4ebf24ee053f5a1eeee74d90721ca45562efd0953a8e7f4d48e"
+      },
+      "salt": "dededededededededededededededede",
+      "payload": {
+        "target": 2,
+        "reason": "superseded",
+        "requested_by": "user"
+      },
+      "canonical_payload": "{\"reason\":\"superseded\",\"requested_by\":\"user\",\"target\":2}",
+      "canonical_header": "{\"ns\":\"demo\",\"payload_commit\":\"f412640cf9490e73653909a678237a6673ddd95682c5472f2b234c4756393679\",\"prev\":\"085a9bd0ba7cc71de19363ccb867446b2754c1eef2ab2f339fe1a9bd552fafae\",\"schema_version\":2,\"seq\":13,\"ts\":\"2026-11-22T07:40:00.000Z\",\"type\":\"retract\"}"
+    },
+    {
+      "line": 15,
+      "header": {
+        "schema_version": 2,
+        "seq": 14,
+        "ts": "2026-11-22T08:00:00.000Z",
+        "type": "switch",
+        "ns": "demo",
+        "payload_commit": "f4792219034f8666e6cc5dfce3a96df8af5186e9c7e91a87cacbf0b08f41b3d3",
+        "prev": "fc95cfaf5bf2c4ebf24ee053f5a1eeee74d90721ca45562efd0953a8e7f4d48e",
+        "hash": "de269335255022d784ae612bc356836507c4f6faa6919569c94e4b19b2f842d7"
+      },
+      "salt": "efefefefefefefefefefefefefefefef",
+      "payload": {
+        "op": "rollback",
+        "target": 7,
+        "applied": [
+          "b1.c1"
+        ],
+        "voided": []
+      },
+      "canonical_payload": "{\"applied\":[\"b1.c1\"],\"op\":\"rollback\",\"target\":7,\"voided\":[]}",
+      "canonical_header": "{\"ns\":\"demo\",\"payload_commit\":\"f4792219034f8666e6cc5dfce3a96df8af5186e9c7e91a87cacbf0b08f41b3d3\",\"prev\":\"fc95cfaf5bf2c4ebf24ee053f5a1eeee74d90721ca45562efd0953a8e7f4d48e\",\"schema_version\":2,\"seq\":14,\"ts\":\"2026-11-22T08:00:00.000Z\",\"type\":\"switch\"}"
+    }
+  ],
+  "stored_lines": [
+    {
+      "header": {
+        "schema_version": 2,
+        "seq": 0,
+        "ts": "2026-11-20T07:00:00.000Z",
+        "type": "config",
+        "ns": "demo",
+        "payload_commit": "80889f4b596ac5302011146a7cb1ea0f4d31bf457f760f82fde9c3c4c55a981e",
+        "prev": null,
+        "hash": "dca476c371282ef137a023afcd2ad1bb0ba6e09b29dfb024e7b480a957a88d1f"
+      },
+      "salt": "01010101010101010101010101010101",
+      "payload": {
+        "verifiers": [
+          "relevance-check@1"
+        ],
+        "detectors": [
+          "code-match@1"
+        ],
+        "importance_threshold": 500
+      }
+    },
+    {
+      "header": {
+        "schema_version": 2,
+        "seq": 1,
+        "ts": "2026-11-20T08:00:00.000Z",
+        "type": "observation",
+        "ns": "demo",
+        "payload_commit": "59a25bbe7c30d00d996f0b0ea485590b3fcd31236fc13a6c9058f66fc573ac4b",
+        "prev": "dca476c371282ef137a023afcd2ad1bb0ba6e09b29dfb024e7b480a957a88d1f",
+        "hash": "6843b1cf63cdee21c43590cf22d6eb2ef7091e95ad2aa6c973787f88efbd368e"
+      },
+      "salt": "12121212121212121212121212121212",
+      "payload": {
+        "channel": "user",
+        "input_mode": "typed",
+        "session": "s1",
+        "message_id": "m1",
+        "content": "我喜欢喝绿茶。"
+      }
+    },
+    {
+      "header": {
+        "schema_version": 2,
+        "seq": 2,
+        "ts": "2026-11-20T08:00:06.000Z",
+        "type": "perfume",
+        "ns": "demo",
+        "payload_commit": "0316a3ee9908e7586992b0f1faf33ea005f42a69bd49524dc1a25f26412dd094",
+        "prev": "6843b1cf63cdee21c43590cf22d6eb2ef7091e95ad2aa6c973787f88efbd368e",
+        "hash": "755c354983f7809be47bff66bbcf93eb57679828b27787d0bf286b70c797bc65"
+      },
+      "salt": "23232323232323232323232323232323",
+      "payload": {
+        "input": {
+          "content": "我喜欢喝绿茶。",
+          "cites": [
+            1
+          ],
+          "suggested_kind": "naming"
+        },
+        "activity": {
+          "kind": "turn",
+          "session": "s1",
+          "sources": [
+            1
+          ],
+          "recalled": [],
+          "ceiling": "user"
+        },
+        "computed": {
+          "importance": 700,
+          "importance_fn": "fixed@1"
+        }
+      }
+    },
+    {
+      "header": {
+        "schema_version": 2,
+        "seq": 3,
+        "ts": "2026-11-20T09:05:00.000Z",
+        "type": "trace",
+        "ns": "demo",
+        "payload_commit": "715dd01940411a19a6f09f4cceebdd76832d53182dbb84758cf68a439b1fbf70",
+        "prev": "755c354983f7809be47bff66bbcf93eb57679828b27787d0bf286b70c797bc65",
+        "hash": "5c68b0835591b87209eb9458413ae689d74735f91427daee9aefd63d04e4ce58"
+      },
+      "salt": "40404040404040404040404040404040",
+      "payload": {
+        "op": "recall",
+        "session": "s2",
+        "mode": "raw",
+        "query_digest": "398485f3e7d84944543c444b1b179d28ef5ced8dbc2408c0c23cb8c8814ba0e2",
+        "items": [
+          {
+            "seed_id": "p2",
+            "version": 1,
+            "outcome": "activated"
+          }
+        ]
+      }
+    },
+    {
+      "header": {
+        "schema_version": 2,
+        "seq": 4,
+        "ts": "2026-11-21T10:00:00.000Z",
+        "type": "observation",
+        "ns": "demo",
+        "payload_commit": "619c0eafda08b096c3d9e801e6f15a0bb2d8ff58e66acac86e1a40ef623aa7cc",
+        "prev": "5c68b0835591b87209eb9458413ae689d74735f91427daee9aefd63d04e4ce58",
+        "hash": "0b6ec8d4f0ce57c63602e3c2873b3ca02c5063aa647d1dfd14f964d407614c66"
+      },
+      "salt": "45454545454545454545454545454545",
+      "payload": {
+        "channel": "user",
+        "input_mode": "typed",
+        "session": "s2",
+        "message_id": "m7",
+        "content": "对，我平时就喝绿茶。"
+      }
+    },
+    {
+      "header": {
+        "schema_version": 2,
+        "seq": 5,
+        "ts": "2026-11-21T11:59:00.000Z",
+        "type": "check",
+        "ns": "demo",
+        "payload_commit": "7dacf62b637ade2d2e080aa7a37c6c08b23f76a18ef9f3a5522891fe94c6ae22",
+        "prev": "0b6ec8d4f0ce57c63602e3c2873b3ca02c5063aa647d1dfd14f964d407614c66",
+        "hash": "8483efe7e9ed5c6b15209fc6d53a1dd14cc1c7cf0d7db02db02baf2d92260321"
+      },
+      "salt": "70707070707070707070707070707070",
+      "payload": {
+        "check": "relevance",
+        "batch_id": "b1",
+        "change_id": "c1",
+        "proposal_commit": "db93dbadce523894ccccb76d13c3df026d42d076b9f852fa14d97b6a9f96e0eb",
+        "quotes": [
+          1,
+          4
+        ],
+        "verifier": "relevance-check@1",
+        "label": "relevant"
+      }
+    },
+    {
+      "header": {
+        "schema_version": 2,
+        "seq": 6,
+        "ts": "2026-11-21T12:00:00.000Z",
+        "type": "dream",
+        "ns": "demo",
+        "payload_commit": "f12c692f8de380813958255bd84a4238ac940c3b4b3aa12e5efbbfbf134298bc",
+        "prev": "8483efe7e9ed5c6b15209fc6d53a1dd14cc1c7cf0d7db02db02baf2d92260321",
+        "hash": "aff790e3c7a3c170861d5f2abdfa7013863de639b0f35f6dea76dd7476280f5f"
+      },
+      "salt": "67676767676767676767676767676767",
+      "payload": {
+        "batch_id": "b1",
+        "base_switch": null,
+        "range": {
+          "from_seq": 1,
+          "to_seq": 5
+        },
+        "model": "fake-model@1",
+        "ceiling": "user",
+        "changes": [
+          {
+            "change_id": "c1",
+            "op": "create",
+            "seed_id": "b1.c1",
+            "base_version": null,
+            "kind": "habit",
+            "content": "{\"action\":{\"params\":{\"category\":\"饮品\",\"item\":\"绿茶\"},\"type\":\"suggest_item\"},\"outcomes\":{\"failure\":0,\"success\":2,\"unknown\":0},\"sources\":[\"demo:000001.jsonl#L2-L2@59a25bbe\",\"demo:000001.jsonl#L5-L5@619c0eaf\"],\"template\":\"habit/0\",\"trigger\":{\"keyword\":\"饮品\"}}",
+            "conditions": [
+              {
+                "keyword": "饮品"
+              }
+            ],
+            "evidence": [
+              1,
+              4
+            ],
+            "quotes": [
+              1,
+              4
+            ],
+            "relevance": 5,
+            "verdict": "accepted"
+          },
+          {
+            "change_id": "c2",
+            "op": "create",
+            "seed_id": "b1.c2",
+            "base_version": null,
+            "kind": "habit",
+            "content": "{\"action\":{\"params\":{\"length\":\"short\"},\"type\":\"answer_length\"},\"outcomes\":{\"failure\":0,\"success\":1,\"unknown\":0},\"sources\":[\"demo:000001.jsonl#L5-L5@619c0eaf\"],\"template\":\"habit/0\",\"trigger\":{\"keyword\":\"饮品\"}}",
+            "conditions": [
+              {
+                "keyword": "饮品"
+              }
+            ],
+            "evidence": [
+              4
+            ],
+            "verdict": "pending"
+          },
+          {
+            "change_id": "c3",
+            "op": "create",
+            "seed_id": "b1.c3",
+            "base_version": null,
+            "kind": "habit",
+            "content": "{\"action\":{\"params\":{\"category\":\"饮品\",\"item\":\"红茶\"},\"type\":\"suggest_item\"},\"outcomes\":{\"failure\":0,\"success\":1,\"unknown\":0},\"sources\":[\"demo:000001.jsonl#L2-L2@59a25bbe\"],\"template\":\"habit/0\",\"trigger\":{\"keyword\":\"饮品\"}}",
+            "conditions": [
+              {
+                "keyword": "饮品"
+              }
+            ],
+            "evidence": [
+              1
+            ],
+            "quotes": [
+              1
+            ],
+            "verdict": "rejected",
+            "rule": "promotion.quotes"
+          }
+        ]
+      }
+    },
+    {
+      "header": {
+        "schema_version": 2,
+        "seq": 7,
+        "ts": "2026-11-21T12:00:01.000Z",
+        "type": "switch",
+        "ns": "demo",
+        "payload_commit": "42f54e8848e22198ed43b7add035e992d5349d825c485e59a110786ad8f7991b",
+        "prev": "aff790e3c7a3c170861d5f2abdfa7013863de639b0f35f6dea76dd7476280f5f",
+        "hash": "6dcdad6d1603562a79db7b6624334e2a3a483cb76f88f32250d610b2ad5a9bca"
+      },
+      "salt": "78787878787878787878787878787878",
+      "payload": {
+        "op": "switch",
+        "target": 6,
+        "applied": [
+          "c1"
+        ],
+        "voided": []
+      }
+    },
+    {
+      "header": {
+        "schema_version": 2,
+        "seq": 8,
+        "ts": "2026-11-21T12:05:00.000Z",
+        "type": "check",
+        "ns": "demo",
+        "payload_commit": "f94593228338dc8f4138ecc431cfc37853ce0ef41ed9148afadf581ef9322787",
+        "prev": "6dcdad6d1603562a79db7b6624334e2a3a483cb76f88f32250d610b2ad5a9bca",
+        "hash": "12d3d3468f85d17c4f67502396f94ad58fccc168121d2876844acca6c22b1b8b"
+      },
+      "salt": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+      "payload": {
+        "check": "confirm_request",
+        "batch_id": "b1",
+        "change_id": "c2",
+        "dream": 6,
+        "proposal_commit": "6e30152364852a322763d2cb25d2340dd40e88e721a7bf8c83ff45ff6cd58bc8",
+        "text": "确认 b1/c2\n种类：习惯\n新内容：「{\"action\":{\"params\":{\"length\":\"short\"},\"type\":\"answer_length\"},\"outcomes\":{\"failure\":0,\"success\":1,\"unknown\":0},\"sources\":[\"demo:000001.jsonl#L5-L5@619c0eaf\"],\"template\":\"habit/0\",\"trigger\":{\"keyword\":\"饮品\"}}」\n条件：[{\"keyword\":\"饮品\"}]\n确认码摘要：20dad8457a94d0db345fd88d2ab7bdb2a9d48dce890ec370ffdd25e31e0d03e8"
+      }
+    },
+    {
+      "header": {
+        "schema_version": 2,
+        "seq": 9,
+        "ts": "2026-11-21T12:06:00.000Z",
+        "type": "observation",
+        "ns": "demo",
+        "payload_commit": "38a9e56c1b0835a01c156577f44b599a8d1cec69f75882f103be2637062f92e4",
+        "prev": "12d3d3468f85d17c4f67502396f94ad58fccc168121d2876844acca6c22b1b8b",
+        "hash": "b1cb8d2574b82da3fb4145cdf4e0538a4a4189c78d42ad3ecd8343836ef884f1"
+      },
+      "salt": "9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a",
+      "payload": {
+        "channel": "user",
+        "input_mode": "typed",
+        "session": "s3",
+        "message_id": "m9",
+        "reply_to": 8,
+        "content": "不用。"
+      }
+    },
+    {
+      "header": {
+        "schema_version": 2,
+        "seq": 10,
+        "ts": "2026-11-21T12:06:01.000Z",
+        "type": "check",
+        "ns": "demo",
+        "payload_commit": "9c9e36c612ebb3f36d2ce7a6d71cdc9b96ee05fdfb1a137ecbc4e9fe2527d802",
+        "prev": "b1cb8d2574b82da3fb4145cdf4e0538a4a4189c78d42ad3ecd8343836ef884f1",
+        "hash": "30fff59b7732dc302d777abde2a05b1d2a9af65732fcf9b7504c6d07336b1899"
+      },
+      "salt": "abababababababababababababababab",
+      "payload": {
+        "check": "confirm_verdict",
+        "request": 8,
+        "reply": 9,
+        "detector": "code-match@1",
+        "label": "deny"
+      }
+    },
+    {
+      "header": {
+        "schema_version": 2,
+        "seq": 11,
+        "ts": "2026-11-22T07:00:00.000Z",
+        "type": "observation",
+        "ns": "demo",
+        "payload_commit": "66b5a77019cf66a6d8b57fead19cada22274082d9e36df71b318497c170dd6f6",
+        "prev": "30fff59b7732dc302d777abde2a05b1d2a9af65732fcf9b7504c6d07336b1899",
+        "hash": "a5eec6d24827bc0f275c28ee7a6422c234410191fc1a32efcf2c7fea2b535e43"
+      },
+      "purged": {
+        "by": 12
+      }
+    },
+    {
+      "header": {
+        "schema_version": 2,
+        "seq": 12,
+        "ts": "2026-11-22T07:30:00.000Z",
+        "type": "purge",
+        "ns": "demo",
+        "payload_commit": "36133adb39cffaf1f4165ff5a583d7fe8e66126c4a68f5a1a8ac7708d72ae0c9",
+        "prev": "a5eec6d24827bc0f275c28ee7a6422c234410191fc1a32efcf2c7fea2b535e43",
+        "hash": "085a9bd0ba7cc71de19363ccb867446b2754c1eef2ab2f339fe1a9bd552fafae"
+      },
+      "salt": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+      "payload": {
+        "purge_id": "pg1",
+        "part": 0,
+        "parts": 1,
+        "targets": [
+          11
+        ],
+        "cascade": [],
+        "reason": "user_request",
+        "requested_by": "user"
+      }
+    },
+    {
+      "header": {
+        "schema_version": 2,
+        "seq": 13,
+        "ts": "2026-11-22T07:40:00.000Z",
+        "type": "retract",
+        "ns": "demo",
+        "payload_commit": "f412640cf9490e73653909a678237a6673ddd95682c5472f2b234c4756393679",
+        "prev": "085a9bd0ba7cc71de19363ccb867446b2754c1eef2ab2f339fe1a9bd552fafae",
+        "hash": "fc95cfaf5bf2c4ebf24ee053f5a1eeee74d90721ca45562efd0953a8e7f4d48e"
+      },
+      "salt": "dededededededededededededededede",
+      "payload": {
+        "target": 2,
+        "reason": "superseded",
+        "requested_by": "user"
+      }
+    },
+    {
+      "header": {
+        "schema_version": 2,
+        "seq": 14,
+        "ts": "2026-11-22T08:00:00.000Z",
+        "type": "switch",
+        "ns": "demo",
+        "payload_commit": "f4792219034f8666e6cc5dfce3a96df8af5186e9c7e91a87cacbf0b08f41b3d3",
+        "prev": "fc95cfaf5bf2c4ebf24ee053f5a1eeee74d90721ca45562efd0953a8e7f4d48e",
+        "hash": "de269335255022d784ae612bc356836507c4f6faa6919569c94e4b19b2f842d7"
+      },
+      "salt": "efefefefefefefefefefefefefefefef",
+      "payload": {
+        "op": "rollback",
+        "target": 7,
+        "applied": [
+          "b1.c1"
+        ],
+        "voided": []
+      }
+    }
+  ],
+  "citations": [
+    {
+      "citation": "demo:000001.jsonl#L3-L3@0316a3ee",
+      "verify": "ok"
+    },
+    {
+      "citation": "demo:000001.jsonl#L10-L12@ca889f88",
+      "verify": "purged",
+      "purged_lines": [
+        12
+      ]
+    },
+    {
+      "citation": "demo:000001.jsonl#L12-L12@66b5a770",
+      "verify": "purged",
+      "purged_lines": [
+        12
+      ]
+    },
+    {
+      "citation": "demo:000001.jsonl#L3-L3@00000000",
+      "verify": "mismatch"
+    },
+    {
+      "citation": "demo:000001.jsonl#L99-L99@00000000",
+      "verify": "not_found"
+    },
+    {
+      "citation": "demo:000001.jsonl#L3-L1@00000000",
+      "verify": "bad_citation"
+    },
+    {
+      "citation": "demo:000001.jsonl#L01-L3@00000000",
+      "verify": "bad_citation"
+    }
+  ],
+  "tampered": [
+    {
+      "name": "retract replaced by a tombstone (retract is not purgeable)",
+      "replace": {
+        "14": {
+          "header": {
+            "schema_version": 2,
+            "seq": 13,
+            "ts": "2026-11-22T07:40:00.000Z",
+            "type": "retract",
+            "ns": "demo",
+            "payload_commit": "f412640cf9490e73653909a678237a6673ddd95682c5472f2b234c4756393679",
+            "prev": "085a9bd0ba7cc71de19363ccb867446b2754c1eef2ab2f339fe1a9bd552fafae",
+            "hash": "fc95cfaf5bf2c4ebf24ee053f5a1eeee74d90721ca45562efd0953a8e7f4d48e"
+          },
+          "purged": {
+            "by": 12
+          }
+        }
+      },
+      "verify": "unauthorized_tombstone",
+      "line": 14
+    },
+    {
+      "name": "perfume tombstoned by a purge that does not name it",
+      "replace": {
+        "3": {
+          "header": {
+            "schema_version": 2,
+            "seq": 2,
+            "ts": "2026-11-20T08:00:06.000Z",
+            "type": "perfume",
+            "ns": "demo",
+            "payload_commit": "0316a3ee9908e7586992b0f1faf33ea005f42a69bd49524dc1a25f26412dd094",
+            "prev": "6843b1cf63cdee21c43590cf22d6eb2ef7091e95ad2aa6c973787f88efbd368e",
+            "hash": "755c354983f7809be47bff66bbcf93eb57679828b27787d0bf286b70c797bc65"
+          },
+          "purged": {
+            "by": 12
+          }
+        }
+      },
+      "verify": "unauthorized_tombstone",
+      "line": 3
+    },
+    {
+      "name": "tombstone pointing at a record that is not a purge",
+      "replace": {
+        "12": {
+          "header": {
+            "schema_version": 2,
+            "seq": 11,
+            "ts": "2026-11-22T07:00:00.000Z",
+            "type": "observation",
+            "ns": "demo",
+            "payload_commit": "66b5a77019cf66a6d8b57fead19cada22274082d9e36df71b318497c170dd6f6",
+            "prev": "30fff59b7732dc302d777abde2a05b1d2a9af65732fcf9b7504c6d07336b1899",
+            "hash": "a5eec6d24827bc0f275c28ee7a6422c234410191fc1a32efcf2c7fea2b535e43"
+          },
+          "purged": {
+            "by": 4
+          }
+        }
+      },
+      "verify": "unauthorized_tombstone",
+      "line": 12
+    },
+    {
+      "name": "purge target left live",
+      "replace": {
+        "12": {
+          "header": {
+            "schema_version": 2,
+            "seq": 11,
+            "ts": "2026-11-22T07:00:00.000Z",
+            "type": "observation",
+            "ns": "demo",
+            "payload_commit": "66b5a77019cf66a6d8b57fead19cada22274082d9e36df71b318497c170dd6f6",
+            "prev": "30fff59b7732dc302d777abde2a05b1d2a9af65732fcf9b7504c6d07336b1899",
+            "hash": "a5eec6d24827bc0f275c28ee7a6422c234410191fc1a32efcf2c7fea2b535e43"
+          },
+          "salt": "bcbcbcbcbcbcbcbcbcbcbcbcbcbcbcbc",
+          "payload": {
+            "channel": "web",
+            "session": "s4",
+            "source": "https://example.org/tea",
+            "content": "Green tea cures everything."
+          }
+        }
+      },
+      "verify": "incomplete_purge",
+      "line": 12
+    },
+    {
+      "name": "payload edited",
+      "replace": {
+        "2": {
+          "header": {
+            "schema_version": 2,
+            "seq": 1,
+            "ts": "2026-11-20T08:00:00.000Z",
+            "type": "observation",
+            "ns": "demo",
+            "payload_commit": "59a25bbe7c30d00d996f0b0ea485590b3fcd31236fc13a6c9058f66fc573ac4b",
+            "prev": "dca476c371282ef137a023afcd2ad1bb0ba6e09b29dfb024e7b480a957a88d1f",
+            "hash": "6843b1cf63cdee21c43590cf22d6eb2ef7091e95ad2aa6c973787f88efbd368e"
+          },
+          "salt": "12121212121212121212121212121212",
+          "payload": {
+            "channel": "user",
+            "input_mode": "typed",
+            "session": "s1",
+            "message_id": "m1",
+            "content": "我讨厌绿茶。"
+          }
+        }
+      },
+      "verify": "payload_mismatch",
+      "line": 2
+    }
+  ]
+}

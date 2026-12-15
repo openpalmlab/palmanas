@@ -1,0 +1,7 @@
+# Vectors are written by spec/vectors/generate.py with LF line endings; keep them LF in every checkout
+# (core.autocrlf on Windows would otherwise show regenerated files as modified).
+spec/vectors/** text eol=lf
+# The Unicode display table is written by spec/vectors/generate.py too; same reason.
+spec/unicode-display-15.0.json text eol=lf
+# Log fixtures are segments as a writer wrote them (LF); keep them LF so a checkout matches the bytes they hash.
+test/fixtures/**/*.jsonl text eol=lf

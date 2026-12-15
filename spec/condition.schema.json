@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://palmanas.invalid/spec/condition.schema.json",
+  "title": "Activation condition (predicate language v0)",
+  "description": "A condition is a JSON tree. Each node is an object with exactly one key. Combinators: all (AND), any (OR), not. Atoms: ns, session_tag, task_type, time, keyword, entity. Evaluation is a pure function of the condition and the recall context (see spec/README.md). Depth <= 8, node count <= 64 and a non-empty matching form for every token (spec/README.md section 3: text atoms are compared by their NFKC_Casefold (Unicode 15.0) form) are checked in code.",
+  "$ref": "#/$defs/node",
+  "$defs": {
+    "token": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "ts": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\\.[0-9]{3}Z$"
+    },
+    "node": {
+      "oneOf": [
+        {
+          "type": "object", "additionalProperties": false, "required": ["all"],
+          "properties": { "all": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "$ref": "#/$defs/node" } } }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["any"],
+          "properties": { "any": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "$ref": "#/$defs/node" } } }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["not"],
+          "properties": { "not": { "$ref": "#/$defs/node" } }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["ns"],
+          "properties": { "ns": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" } }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["session_tag"],
+          "properties": { "session_tag": { "$ref": "#/$defs/token" } }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["task_type"],
+          "properties": { "task_type": { "$ref": "#/$defs/token" } }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["time"],
+          "properties": {
+            "time": {
+              "description": "Half-open window [from, to). At least one bound.",
+              "type": "object", "additionalProperties": false, "minProperties": 1,
+              "properties": { "from": { "$ref": "#/$defs/ts" }, "to": { "$ref": "#/$defs/ts" } }
+            }
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["keyword"],
+          "properties": { "keyword": { "$ref": "#/$defs/token" } }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["entity"],
+          "properties": { "entity": { "$ref": "#/$defs/token" } }
+        }
+      ]
+    }
+  },
+  "examples": [
+    { "keyword": "茶" },
+    {
+      "all": [
+        { "task_type": "code-review" },
+        { "any": [{ "session_tag": "work" }, { "entity": "repo:example" }] },
+        { "not": { "time": { "to": "2026-01-01T00:00:00.000Z" } } }
+      ]
+    }
+  ]
+}

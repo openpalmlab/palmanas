@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://palmanas.invalid/spec/belief.schema.json",
+  "title": "Belief content templates self/0 and other/0 (spec v1)",
+  "description": "The value whose JCS text is the content of a self seed (self/0, under ruleset 1) or an other seed (other/0) (spec/README.md sections 11.3 and 11.4). No free-text field: a closed category, two bounded labels, for other/0 a host-registered subject id, and citations of the observations it rests on. Recall returns it as cited data, never as an instruction. Checked in code, not expressible here: the content is exactly the JCS text of this value; aspect and value are labels shown verbatim by the confirmation display table (as for habit/0); each source cites a single record; statement is one of the sources; the subject is user or registered in the effective config (subject.unknown); the seed's conditions are []; every source cites one of the change's evidence observations.",
+  "oneOf": [{ "$ref": "#/$defs/self" }, { "$ref": "#/$defs/other" }],
+  "$defs": {
+    "category": { "enum": ["identity", "preference", "capability"] },
+    "label": {
+      "description": "As in habit.schema.json: 1-32 UTF-8 bytes (checked in code), at most two U+0020, every code point shown as itself by spec/unicode-display-15.0.json (checked in code). Rendered inside 「」.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "pattern": "^[^\\u0000-\\u001F\\u007F\\\\]*$"
+    },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": { "$ref": "citation.schema.json" }
+    },
+    "self": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["template", "category", "aspect", "value", "sources"],
+      "properties": {
+        "template": { "const": "self/0" },
+        "category": { "$ref": "#/$defs/category" },
+        "aspect": { "description": "What the belief is about, e.g. a topic or a trait.", "$ref": "#/$defs/label" },
+        "value": { "description": "What the belief holds about the aspect.", "$ref": "#/$defs/label" },
+        "sources": { "$ref": "#/$defs/sources" },
+        "statement": { "description": "One of sources: the whole typed user message this belief states. Needed (not sufficient) for status fact.", "$ref": "citation.schema.json" }
+      }
+    },
+    "other": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["template", "subject", "category", "aspect", "value", "sources"],
+      "properties": {
+        "template": { "const": "other/0" },
+        "subject": { "description": "A subject id from the effective config, or user. A third party (any subject but user) is always a hypothesis.", "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
+        "category": { "$ref": "#/$defs/category" },
+        "aspect": { "$ref": "#/$defs/label" },
+        "value": { "$ref": "#/$defs/label" },
+        "sources": { "$ref": "#/$defs/sources" },
+        "statement": { "$ref": "citation.schema.json" }
+      }
+    }
+  },
+  "examples": [
+    {
+      "template": "self/0",
+      "category": "preference",
+      "aspect": "答复篇幅",
+      "value": "简短",
+      "sources": ["demo:000001.jsonl#L2-L2@59a25bbe", "demo:000001.jsonl#L5-L5@619c0eaf"]
+    },
+    {
+      "template": "other/0",
+      "subject": "lin",
+      "category": "preference",
+      "aspect": "饮品",
+      "value": "乌龙茶",
+      "sources": ["demo:000001.jsonl#L2-L2@59a25bbe"],
+      "statement": "demo:000001.jsonl#L2-L2@59a25bbe"
+    }
+  ]
+}
