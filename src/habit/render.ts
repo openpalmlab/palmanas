@@ -27,10 +27,11 @@ const GROUP_NAME: Record<string, string> = { all: "全部", any: "任一" };
 export function renderCondition(n: unknown): string {
   if (typeof n !== "object" || n === null || Array.isArray(n)) return quote(JSON.stringify(n) ?? "");
   const [k, v] = Object.entries(n as Record<string, unknown>)[0] ?? ["", undefined];
-  const group = GROUP_NAME[k];
+  // Own entries only: a key such as "constructor" is an unknown condition, not an inherited member.
+  const group = Object.hasOwn(GROUP_NAME, k) ? GROUP_NAME[k] : undefined;
   if (group !== undefined) return `${group}（${(Array.isArray(v) ? v : []).map(renderCondition).join("；")}）`;
   if (k === "not") return `非（${renderCondition(v)}）`;
-  const atom = ATOM_NAME[k];
+  const atom = Object.hasOwn(ATOM_NAME, k) ? ATOM_NAME[k] : undefined;
   if (atom !== undefined) return `${atom}${quote(v)}`;
   if (k === "time") {
     const t = (typeof v === "object" && v !== null ? v : {}) as Record<string, unknown>;
