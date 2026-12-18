@@ -146,7 +146,8 @@ export function perfumeCeiling(set: ObsSet, seq: number, activity: Activity, see
     if ([...set.purged].some((p) => p < seq)) ts.push("model");
   }
   if (activity.recalled === undefined) ts.push("model");
-  else for (const id of activity.recalled) ts.push(seedTrust[id] ?? "model");
+  // Own entries only: a recalled id such as "constructor" is no seed, and an inherited member is no trust.
+  else for (const id of activity.recalled) ts.push(Object.hasOwn(seedTrust, id) ? (seedTrust[id] as Trust) : "model");
   if (activity.source_floor) ts.push(activity.source_floor);
   else if (activity.sources_truncated) ts.push("model");
   return minTrust(ts);
@@ -297,7 +298,7 @@ function routeNature(ctx: PromotionContext, c: Change): Nature {
 /** Deterministic rules for one dream change, in the order of spec/README.md section 5. */
 export function evaluateChange(ctx: PromotionContext, batch: Batch, c: Change): ChangeResult {
   if (c.evidence.length === 0 || c.evidence.some((s) => !liveObs(ctx, s))) return reject("evidence.invalid");
-  const seed = ctx.seeds[c.seed_id];
+  const seed = Object.hasOwn(ctx.seeds, c.seed_id) ? ctx.seeds[c.seed_id] : undefined;
   if (c.op === "create") {
     if (c.seed_id !== `${batch.batch_id}.${c.change_id}`) return reject("create.id");
   } else {
@@ -432,7 +433,7 @@ export function renderConfirmText(batchId: string, c: Change, codeHash: string, 
     // v2: and the user's own words it rests on, so the request says why it asks.
     if (template === 2) for (const t of counter) lines.push(`反证：「${escapeField(t)}」`);
   } else {
-    const kind = template === 2 && c.kind === "naming" ? NAMING_V2 : KIND_NAME[c.kind ?? ""];
+    const kind = template === 2 && c.kind === "naming" ? NAMING_V2 : Object.hasOwn(KIND_NAME, c.kind ?? "") ? KIND_NAME[c.kind ?? ""] : undefined;
     lines.push(`种类：${kind ?? escapeField(String(c.kind))}`);
     if (c.op === "update") lines.push(`原内容：「${escapeField(c.target_content ?? "")}」`);
     lines.push(`新内容：「${escapeField(c.content ?? "")}」`, `条件：${escapeField(canonicalize((c.conditions ?? []) as Json))}`);
