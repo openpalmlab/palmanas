@@ -115,7 +115,8 @@ const records = (entries: readonly LogEntry[]): ReplayRecord[] => entries.map(to
 function withoutBaseSeeds(recs: readonly ReplayRecord[]): ReplayRecord[] {
   return recs.map((r) => {
     if (r.type !== "dream" || r.tombstone) return r;
-    const { base_seeds: _, ...payload } = r.payload;
+    const payload = { ...r.payload };
+    delete payload.base_seeds;
     return { ...r, payload };
   });
 }
