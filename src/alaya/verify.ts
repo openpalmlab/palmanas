@@ -19,7 +19,7 @@
 // empty findings list means "checked and clean" only when notEvaluated is
 // empty too.
 import type { Finding, LogEntry, ProjectionVerifyResult, VerifyExtension } from "../log/index.js";
-import { cascadeCheck, mergePurgeChain } from "../rules.js";
+import { cascadeCheckChains, mergePurgeChain } from "../rules.js";
 import type { LogEntry as RuleEntry, PurgePart } from "../rules.js";
 import { replayLog, toReplayRecord } from "./log.js";
 import { ProjectionError, replay } from "./projection.js";
@@ -184,10 +184,12 @@ export function verifyProjection(entries: readonly LogEntry[]): ProjectionReport
         reason: `purge ${c.id} names records that are still live (incomplete_purge): ${c.stillLive.join(", ")}; they are not judged against any purge, and every purge's closure is checked as if they were tombstones`,
       });
     }
-    const r = cascadeCheck(asPurged, c.targets, c.cascade);
-    for (const q of r.offenders) if (!stillLive.has(q) && !offenders.has(q)) offenders.set(q, c.id);
-    for (const q of r.unverifiable) if (!stillLive.has(q) && !undecided.has(q)) undecided.set(q, c.id);
   }
+  // One lineage replay for every chain (cascadeCheckChains): each record is named after the first chain that reports it.
+  const first = cascadeCheckChains(asPurged, complete);
+  const idOf = (i: number) => (complete[i] as (typeof complete)[number]).id;
+  for (const [q, i] of first.offenders) if (!stillLive.has(q)) offenders.set(q, idOf(i));
+  for (const [q, i] of first.unverifiable) if (!stillLive.has(q)) undecided.set(q, idOf(i));
   for (const [s, id] of [...offenders].sort((a, b) => a[0] - b[0])) {
     const e = at(s);
     findings.push({ result: "cascade_mismatch", segment: e.segment, line: e.line, seq: s, detail: `live record still points at what purge ${id} cleared` });

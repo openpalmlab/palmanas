@@ -40,13 +40,14 @@ About 23 µs a record, close to what opening the writer already costs, so startu
 
 **With purges, dreams and seeds** (synthetic namespace in blocks of 38 typed observations, 2 tool observations, 5 perfumes, one purge chain with one target and an empty cascade, and one dream record; one dream in ten a real round with a create, the rest empty batches; same machine, measured while other jobs shared the CPU):
 
-| records | purge chains | dream records | seeds | verify (log + projection) | `LogWriter.open` |
-|---|---|---|---|---|---|
-| 10 034 | 213 | 213 | 1 087 | about 5 s | 0.4 to 1 s |
-| 50 022 | 1 062 | 1 062 | 5 417 | about 470 s (8 min) | 2 s |
-| 100 042 | 2 124 | 2 124 | 10 833 | about 3 850 s (64 min) | 4 s |
+| records | purge chains | dream records | seeds | verify (log + projection) | before the shared replay | `LogWriter.open` |
+|---|---|---|---|---|---|---|
+| 10 034 | 213 | 213 | 1 087 | 0.6 s | about 5 s | 0.4 to 1 s |
+| 25 012 | 531 | 531 | 2 709 | 1.8 s | about 60 s | not measured |
+| 50 022 | 1 062 | 1 062 | 5 417 | 4.7 s | about 470 s (8 min) | 2 s |
+| 100 042 | 2 124 | 2 124 | 10 833 | 15 s | about 3 850 s (64 min) | 4 s |
 
-Nearly all of it is the cascade closure check (`cascadeCheck`, src/rules.ts), which walks the whole log once per purge chain and whose walk also grows with the number of seeds. When purges and seeds grow with the log, as here, startup time grows roughly with the cube of the log length (5 times the records, about 90 times the time), and a writing server on such a log does not answer for minutes to an hour after it starts.
+The cascade closure check (`cascadeCheck`, src/rules.ts) used to replay the whole log once per purge chain, and that replay also grows with the number of seeds, so startup time grew roughly with the cube of the log length. The replay reads only which records are tombstones, never which records a chain names, so verify now runs it once for all chains (`cascadeCheckChains`) and looks up each record's cause edges in an index of the chains' purged records; the results are the same record for record (`test/rules-cascade-shared.test.ts` compares them with the per-chain check on random logs). What is left still grows faster than the log (about 4 times the time for twice the records): the projection replay (most of what is left) and the cascade replay each compare every perfume with every seed. The numbers come from `test/verify-startup-bench.test.ts` (`PALMANAS_VERIFY_BENCH_RECORDS=10000,25000,50000,100000`).
 
 ## Limits (section 11.12)
 

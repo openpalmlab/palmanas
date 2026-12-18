@@ -777,9 +777,141 @@ const sameNature = (a: Nature | undefined, b: Nature) => a !== undefined && a.tr
  * no create option. An ambiguous perfume with some tainted candidates is
  * unverifiable. Unverifiable records exclude offenders. Linear in the log
  * times the number of seeds a perfume is compared with.
+ *
+ * The lineage replay reads only the log as it is after the purge (which
+ * records are tombstones), never S0; S0 enters only through the cause edges
+ * checked at the end. cascadeCheckChains uses this to replay once for every
+ * purge chain of a log.
  */
 export function cascadeCheck(log: readonly LogEntry[], targets: readonly number[], stored: readonly number[]): CascadeCheck {
   const s0 = new Set([...targets, ...stored]);
+  const lineage = replayLineage(log);
+  const out: number[] = [];
+  for (const e of log) {
+    if (s0.has(e.seq) || e.tombstone || !PURGEABLE.has(e.type)) continue;
+    const c = causesOf(e, lineage);
+    if (c.always || c.refs.some((x) => s0.has(x))) out.push(e.seq);
+  }
+  const offenders = out.sort((a, b) => a - b);
+  const proven = new Set(offenders);
+  return { offenders, unverifiable: [...lineage.unverifiable].filter((q) => !proven.has(q) && !s0.has(q)).sort((a, b) => a - b) };
+}
+
+/**
+ * cascadeCheck for every purge chain of one log at once, each record given to
+ * the first chain (in the order given) that reports it: `offenders` maps a
+ * record to the first chain whose check proves it an offender, `unverifiable`
+ * to the first chain whose check leaves it unverifiable. The same results as
+ * calling cascadeCheck per chain, but the lineage replay runs once instead of
+ * once per chain, and each record's cause edges are looked up in an index of
+ * the chains' S0, so the cost no longer grows with the number of chains times
+ * the log.
+ */
+export function cascadeCheckChains(
+  log: readonly LogEntry[],
+  chains: readonly { targets: readonly number[]; cascade: readonly number[] }[],
+): { offenders: Map<number, number>; unverifiable: Map<number, number> } {
+  const offenders = new Map<number, number>();
+  const unverifiable = new Map<number, number>();
+  if (chains.length === 0) return { offenders, unverifiable };
+  const lineage = replayLineage(log);
+  const holders = new Map<number, Set<number>>(); // record -> chains whose S0 names it
+  chains.forEach((c, i) => {
+    for (const q of [...c.targets, ...c.cascade]) {
+      const h = holders.get(q) ?? new Set<number>();
+      h.add(i);
+      holders.set(q, h);
+    }
+  });
+  const none = new Set<number>();
+  // Chains in which a record is an offender, before removing those whose S0 names it: "all" for a cause that does
+  // not depend on S0 (taint, a missing version), else the chains whose S0 holds a record it has a cause edge to.
+  const hitBy = new Map<number, Set<number> | "all">();
+  for (const e of log) {
+    if (e.tombstone || !PURGEABLE.has(e.type)) continue;
+    const c = causesOf(e, lineage);
+    const before = hitBy.get(e.seq);
+    if (c.always || before === "all") {
+      hitBy.set(e.seq, "all");
+      continue;
+    }
+    const hit = before ?? new Set<number>();
+    for (const x of c.refs) for (const i of holders.get(x) ?? none) hit.add(i);
+    if (hit.size > 0) hitBy.set(e.seq, hit);
+  }
+  /** The first chain not in any of `skip`: at most one step more than their total size. */
+  const firstOutside = (skip: readonly ReadonlySet<number>[]): number | undefined => {
+    for (let i = 0; i < chains.length; i++) if (!skip.some((s) => s.has(i))) return i;
+    return undefined;
+  };
+  for (const [q, hit] of hitBy) {
+    const own = holders.get(q) ?? none;
+    const first = hit === "all" ? firstOutside([own]) : Math.min(...[...hit].filter((i) => !own.has(i)));
+    if (first !== undefined && Number.isFinite(first)) offenders.set(q, first);
+  }
+  for (const q of lineage.unverifiable) {
+    const hit = hitBy.get(q) ?? none;
+    // An offender of every chain that does not name it is unverifiable in none.
+    if (hit === "all") continue;
+    const first = firstOutside([holders.get(q) ?? none, hit]);
+    if (first !== undefined) unverifiable.set(q, first);
+  }
+  return { offenders, unverifiable };
+}
+
+/** What the lineage replay leaves for the cause-edge check: everything in cascadeCheck that does not depend on S0. */
+interface LineageResult {
+  /** Batch id (b<n> for the n-th dream record, tombstones included) -> that dream record's seq. */
+  dreamOfBatch: Map<string, number>;
+  tainted: Set<string>;
+  /** Certain live producers of tainted seeds, and ambiguous perfumes whose candidates are all tainted. */
+  producerOfTainted: Set<number>;
+  missing: Set<number>;
+  /** Records whose closure cannot be decided, before offenders and S0 are taken out. */
+  unverifiable: Set<number>;
+}
+
+/**
+ * The cause edges of a live record: `always` when it offends whatever S0 is
+ * (a producer of a tainted seed, a record missing in every attribution, a
+ * trace or non-rejected dream change on a tainted seed); else `refs`, the
+ * records it rests on, any of which in S0 makes it an offender. A check rests
+ * on the dream record of its batch.
+ */
+function causesOf(e: LogEntry, lineage: LineageResult): { always: boolean; refs: number[] } {
+  const p = e.payload;
+  const refs: number[] = [];
+  const opt = (v: Json | undefined) => {
+    if (v !== undefined) refs.push(Number(v));
+  };
+  let always = lineage.producerOfTainted.has(e.seq) || lineage.missing.has(e.seq);
+  if (e.type === "perfume") refs.push(...nums((p.input as Obj | undefined)?.cites));
+  if (e.type === "trace") always ||= objs(p.items).some((it) => lineage.tainted.has(String(it.seed_id)));
+  if (e.type === "dream") {
+    for (const c of objs(p.changes)) {
+      if (c.verdict === "rejected") continue;
+      always ||= lineage.tainted.has(String(c.seed_id));
+      refs.push(...nums(c.evidence), ...nums(c.quotes), ...nums(c.contradicts));
+      opt(c.relevance);
+      opt(c.contradiction);
+    }
+  }
+  if (e.type === "check") {
+    const batch = lineage.dreamOfBatch.get(String(p.batch_id));
+    if (batch !== undefined) refs.push(batch);
+    refs.push(...nums(p.quotes));
+    opt(p.dream);
+    opt(p.request);
+    opt(p.reply);
+    // a correction check (spec section 11.10) rests on the user message and the model message it names
+    opt(p.message);
+    opt(p.corrected);
+  }
+  return { always, refs };
+}
+
+/** The lineage replay of cascadeCheck: reads the log as it is after the purge, never S0. */
+function replayLineage(log: readonly LogEntry[]): LineageResult {
   const ordered = [...log].sort((a, b) => a.seq - b.seq);
   const bySeq = new Map(ordered.map((e) => [e.seq, e]));
   const batchOf = new Map(ordered.filter((e) => e.type === "dream").map((e, i) => [e.seq, `b${i + 1}`]));
@@ -1021,42 +1153,8 @@ export function cascadeCheck(log: readonly LogEntry[], targets: readonly number[
     if (!a.mayCreate && hit === a.cands.size) producerOfTainted.add(q);
     else unverifiable.add(q);
   }
-  const purgedBatches = new Set([...s0].map((q) => batchOf.get(q)).filter((b): b is string => b !== undefined));
-  const out: number[] = [];
-  for (const e of log) {
-    if (s0.has(e.seq) || e.tombstone || !PURGEABLE.has(e.type)) continue;
-    const p = e.payload;
-    let hit = producerOfTainted.has(e.seq) || missing.has(e.seq);
-    if (e.type === "perfume") hit ||= nums((p.input as Obj | undefined)?.cites).some((x) => s0.has(x));
-    if (e.type === "trace") hit ||= objs(p.items).some((it) => tainted.has(String(it.seed_id)));
-    if (e.type === "dream") {
-      hit ||= objs(p.changes).some(
-        (c) =>
-          c.verdict !== "rejected" &&
-          (nums(c.evidence).some((x) => s0.has(x)) ||
-            nums(c.quotes).some((x) => s0.has(x)) ||
-            nums(c.contradicts).some((x) => s0.has(x)) ||
-            (c.relevance !== undefined && s0.has(Number(c.relevance))) ||
-            (c.contradiction !== undefined && s0.has(Number(c.contradiction))) ||
-            tainted.has(String(c.seed_id))),
-      );
-    }
-    if (e.type === "check") {
-      hit ||=
-        purgedBatches.has(String(p.batch_id)) ||
-        nums(p.quotes).some((x) => s0.has(x)) ||
-        (p.dream !== undefined && s0.has(Number(p.dream))) ||
-        (p.request !== undefined && s0.has(Number(p.request))) ||
-        (p.reply !== undefined && s0.has(Number(p.reply))) ||
-        // a correction check (spec section 11.10) rests on the user message and the model message it names
-        (p.message !== undefined && s0.has(Number(p.message))) ||
-        (p.corrected !== undefined && s0.has(Number(p.corrected)));
-    }
-    if (hit) out.push(e.seq);
-  }
-  const offenders = out.sort((a, b) => a - b);
-  const proven = new Set(offenders);
-  return { offenders, unverifiable: [...unverifiable].filter((q) => !proven.has(q) && !s0.has(q)).sort((a, b) => a - b) };
+  const dreamOfBatch = new Map([...batchOf].map(([seq, batch]) => [batch, seq]));
+  return { dreamOfBatch, tainted, producerOfTainted, missing, unverifiable };
 }
 
 /** Live records proven to break closure of S0 (see cascadeCheck). */
