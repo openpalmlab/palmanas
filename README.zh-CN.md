@@ -30,7 +30,7 @@ npm run lint && npm run typecheck && npm test
 
 命令行：`node src/cli/palmanas.mjs --help`（宿主与用户用，见 [`src/cli/README.md`](src/cli/README.md)）；智能体只经 MCP 服务器 `palmanas mcp` 接入，只有 `recall` 与 `perfume` 两个工具（见 [`src/mcp/README.md`](src/mcp/README.md)）；`palmanas mcp --read-only` 只提供 `recall`，不写任何东西；可写的服务器启动时先 verify 日志，不通过就拒绝所有工具调用。
 
-日志里有 purge 之后，启动时的 verify 耗时不随日志线性增长，但已不再是三次方。在一台 x86-64 Windows 台式机上，对合成日志实测：1 万条记录（约 210 次 purge、210 条 dream 记录、1100 颗种子）约 0.6 秒；5 万条（约 1060 次 purge、1060 条 dream、5400 颗种子）约 5 秒；10 万条（约 2120 次 purge、2120 条 dream、1.08 万颗种子）约 15 秒。级联检查对所有 purge 只重放一遍日志（以前每次 purge 各重放一遍：5 万条约 8 分钟，10 万条约 64 分钟）；purge 与种子数随日志一起增长时，剩下的耗时大致随日志长度的平方增长（数据与构造方法见 [`src/mcp/README.md`](src/mcp/README.md)）。
+日志里有 purge 之后，启动时的 verify 耗时不随日志线性增长，但已不再是三次方。在一台 x86-64 Windows 台式机上，对合成日志实测：1 万条记录（约 210 次 purge、210 条 dream 记录、1100 颗种子）约 0.5 秒；5 万条（约 1060 次 purge、1060 条 dream、5400 颗种子）约 3 秒；10 万条（约 2120 次 purge、2120 条 dream、1.08 万颗种子）约 8 秒。级联检查对所有 purge 只重放一遍日志（以前每次 purge 各重放一遍：5 万条约 8 分钟，10 万条约 64 分钟）；purge 与种子数随日志一起增长时，剩下的耗时大致随日志长度的平方增长（数据与构造方法见 [`src/mcp/README.md`](src/mcp/README.md)）。
 
 MCP 服务器走 stdio，或用 `--http 127.0.0.1:<端口> --token-env <变量名>` 走本地 HTTP：只监听回环地址，每个请求都要带该环境变量里的 Bearer token，并检查 `Host` 与 `Origin`，防 DNS rebinding 和浏览器跨站调用。从别的机器使用时，用 SSH 端口转发（`ssh -L 8765:127.0.0.1:8765 <host>`）；不做 TLS，不支持多用户，一个服务器只服务一个智能体会话。本机任何能读到该环境变量或服务器进程内存的进程，都能用这个命名空间。
 

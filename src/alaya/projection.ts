@@ -396,6 +396,14 @@ export class Alaya {
   private readonly configs: ConfigRecord[] = [];
   private readonly checks: Record<string, CheckRecord> = {};
   private readonly seedMap = new Map<string, SeedRec>();
+  /**
+   * Index over seed content, so a perfume finds the seeds it may reinforce without scanning every seed: content ->
+   * ids of the seeds whose current content it is, and each id's position in seedMap's insertion order (a perfume
+   * reinforces the first match in that order). Every write that adds a seed or changes its content goes through
+   * putSeed or recontent.
+   */
+  private readonly byContent = new Map<string, Set<string>>();
+  private readonly seedOrder = new Map<string, number>();
   private readonly producerMap = new Map<string, Set<number>>();
   private readonly dreams = new Map<number, DreamInfo>();
   /** seq of every dream record, tombstones included: the n-th is batch b<n>. */
@@ -571,7 +579,7 @@ export class Alaya {
       segments: b.segments.map((g) => ({ ...g })),
       erased: b.erased.map((e) => ({ ...e })),
     });
-    for (const s of state.seeds) a.seedMap.set(s.id, { ...body(s), id: s.id, version: s.version, ingested_at: s.ingested_at, cond: { ...s.cond } });
+    for (const s of state.seeds) a.putSeed({ ...body(s), id: s.id, version: s.version, ingested_at: s.ingested_at, cond: { ...s.cond } });
     for (const [id, seqs] of state.producers) a.producerMap.set(id, new Set(seqs));
     for (const d of state.dreams) {
       const r = a.records[d.seq];
@@ -607,6 +615,45 @@ export class Alaya {
     return this.records[seq]?.ref ?? "";
   }
 
+  /** Add or replace a seed (a replaced id keeps its place in seedMap's order) and index its content. */
+  private putSeed(s: SeedRec): void {
+    const prev = this.seedMap.get(s.id);
+    if (prev === undefined) this.seedOrder.set(s.id, this.seedOrder.size);
+    this.seedMap.set(s.id, s);
+    this.recontent(s.id, prev?.content, s.content);
+  }
+
+  /** Move seed id from the index entry of its old content to that of its new one. */
+  private recontent(id: string, from: string | undefined, to: string): void {
+    if (from === to) return;
+    if (from !== undefined) {
+      const ids = this.byContent.get(from);
+      ids?.delete(id);
+      if (ids?.size === 0) this.byContent.delete(from);
+    }
+    const ids = this.byContent.get(to) ?? new Set<string>();
+    ids.add(id);
+    this.byContent.set(to, ids);
+  }
+
+  /**
+   * The seed a perfume of this content, cites and nature reinforces: the first, in seedMap's order, that
+   * `reinforces` accepts. Only seeds with exactly this content can match, so only those are checked.
+   */
+  private reinforcedBy(content: string, cites: readonly number[], nature: Nature): SeedRec | undefined {
+    let best: SeedRec | undefined;
+    let bestOrder = Infinity;
+    for (const id of this.byContent.get(content) ?? []) {
+      const order = this.seedOrder.get(id) as number;
+      if (order >= bestOrder) continue;
+      const s = this.seedMap.get(id) as SeedRec;
+      if (!reinforces(this.stateOf(s), content, cites, nature)) continue;
+      best = s;
+      bestOrder = order;
+    }
+    return best;
+  }
+
   private addProducer(id: string, seq: number): void {
     const s = this.producerMap.get(id) ?? new Set<number>();
     s.add(seq);
@@ -638,8 +685,8 @@ export class Alaya {
       this.note(r.seq, nature.error, "perfume cites are not live observations; logged without effect");
       return;
     }
-    for (const s of this.seedMap.values()) {
-      if (!reinforces(this.stateOf(s), content, cites, nature)) continue;
+    const s = this.reinforcedBy(content, cites, nature);
+    if (s !== undefined) {
       s.version += 1;
       s.ingested_at = r.ts;
       if (s.edges.length < MAX_EDGES) s.edges.push({ type: "cause", ref: r.ref });
@@ -651,7 +698,7 @@ export class Alaya {
       return;
     }
     const id = `p${r.seq}`;
-    this.seedMap.set(id, {
+    this.putSeed({
       id,
       kind: "naming",
       content,
@@ -997,7 +1044,7 @@ export class Alaya {
       rolledOut: false,
     };
     const s: SeedRec = { ...body, id: c.seed_id, version, ingested_at: ts, cond };
-    this.seedMap.set(c.seed_id, s);
+    this.putSeed(s);
     return { before, after: s.version };
   }
 
@@ -1115,6 +1162,7 @@ export class Alaya {
         s.rolledOut = true;
       } else {
         Object.assign(s, bodyOf({ ...s, ...u.before }));
+        this.recontent(id, before.content, s.content);
         if (u.before.habit === undefined) delete s.habit;
       }
       s.version += 1;
@@ -1204,7 +1252,7 @@ export class Alaya {
     if (Array.isArray(a.recalled)) activity.recalled = strs(a.recalled).filter((id) => !this.purgedId(id));
     if (a.sources_truncated === true) activity.sources_truncated = true;
     if (typeof a.source_floor === "string") activity.source_floor = trustOf(a.source_floor);
-    const bound = perfumeCeiling(this.resolvable(), seq, activity, this.seedTrust());
+    const bound = perfumeCeiling(this.resolvable(), seq, activity, this.seedTrust(activity.recalled));
     this.checkCeiling(seq, trustOf(a.ceiling), bound);
   }
 
@@ -1249,9 +1297,16 @@ export class Alaya {
     if (logged !== bound && minTrust([logged, bound]) === bound) this.ceilingExcess.push({ seq, logged, bound });
   }
 
-  private seedTrust(): Record<string, Trust> {
+  /**
+   * Trust of the seeds a perfume's activity recalled, the only ones perfumeCeiling looks up (an id that is no seed
+   * reads as model there). Built from those ids alone, not from every seed: one perfume per seed made that quadratic.
+   */
+  private seedTrust(recalled: readonly string[] | undefined): Record<string, Trust> {
     const out: Record<string, Trust> = {};
-    for (const s of this.seedMap.values()) out[s.id] = s.nature.trust;
+    for (const id of recalled ?? []) {
+      const s = this.seedMap.get(id);
+      if (s !== undefined) out[id] = s.nature.trust;
+    }
     return out;
   }
 
@@ -1632,7 +1687,7 @@ export class Alaya {
   /** Trust ceiling of a perfume written next, from the activity the host reports. */
   perfumeCeiling(activity: Activity): Trust {
     this.fresh();
-    return perfumeCeiling(this.obsSet, this.nextSeq, activity, this.seedTrust());
+    return perfumeCeiling(this.obsSet, this.nextSeq, activity, this.seedTrust(activity.recalled));
   }
 
   /** Trust ceiling of a dream record written next, over its read range and base seeds (all active seeds when absent). */
