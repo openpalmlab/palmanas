@@ -40,14 +40,14 @@ About 23 µs a record, close to what opening the writer already costs, so startu
 
 **With purges, dreams and seeds** (synthetic namespace in blocks of 38 typed observations, 2 tool observations, 5 perfumes, one purge chain with one target and an empty cascade, and one dream record; one dream in ten a real round with a create, the rest empty batches; same machine, measured while other jobs shared the CPU):
 
-| records | purge chains | dream records | seeds | verify (log + projection) | before the shared replay | `LogWriter.open` |
-|---|---|---|---|---|---|---|
-| 10 034 | 213 | 213 | 1 087 | 0.6 s | about 5 s | 0.4 to 1 s |
-| 25 012 | 531 | 531 | 2 709 | 1.8 s | about 60 s | not measured |
-| 50 022 | 1 062 | 1 062 | 5 417 | 4.7 s | about 470 s (8 min) | 2 s |
-| 100 042 | 2 124 | 2 124 | 10 833 | 15 s | about 3 850 s (64 min) | 4 s |
+| records | purge chains | dream records | seeds | verify (log + projection) | before the content index | before the shared replay | `LogWriter.open` |
+|---|---|---|---|---|---|---|---|
+| 10 034 | 213 | 213 | 1 087 | 0.5 s | 0.6 s | about 5 s | 0.4 to 1 s |
+| 25 012 | 531 | 531 | 2 709 | 1.3 s | 1.8 s | about 60 s | not measured |
+| 50 022 | 1 062 | 1 062 | 5 417 | 3.1 s | 4.7 s | about 470 s (8 min) | 2 s |
+| 100 042 | 2 124 | 2 124 | 10 833 | 7.9 s | 16 s | about 3 850 s (64 min) | 4 s |
 
-The cascade closure check (`cascadeCheck`, src/rules.ts) used to replay the whole log once per purge chain, and that replay also grows with the number of seeds, so startup time grew roughly with the cube of the log length. The replay reads only which records are tombstones, never which records a chain names, so verify now runs it once for all chains (`cascadeCheckChains`) and looks up each record's cause edges in an index of the chains' purged records; the results are the same record for record (`test/rules-cascade-shared.test.ts` compares them with the per-chain check on random logs). What is left still grows faster than the log (about 4 times the time for twice the records): the projection replay (most of what is left) and the cascade replay each compare every perfume with every seed. The numbers come from `test/verify-startup-bench.test.ts` (`PALMANAS_VERIFY_BENCH_RECORDS=10000,25000,50000,100000`).
+The cascade closure check (`cascadeCheck`, src/rules.ts) used to replay the whole log once per purge chain, and that replay also grows with the number of seeds, so startup time grew roughly with the cube of the log length. The replay reads only which records are tombstones, never which records a chain names, so verify now runs it once for all chains (`cascadeCheckChains`) and looks up each record's cause edges in an index of the chains' purged records; the results are the same record for record (`test/rules-cascade-shared.test.ts` compares them with the per-chain check on random logs). The projection replay used to compare every perfume with every seed, both to find the seed it reinforces and to audit its trust ceiling; it now looks the seed up in an index over seed content and reads the trust of the recalled seeds only, with the same results (`test/alaya-perfume-index.test.ts` replays random logs through both side by side). What is left still grows faster than the log: each dream record still reads every seed (its verdicts and its ceiling audit), and the cascade replay still compares every perfume with every seed. The numbers come from `test/verify-startup-bench.test.ts` (`PALMANAS_VERIFY_BENCH_RECORDS=10000,25000,50000,100000`).
 
 ## Limits (section 11.12)
 
