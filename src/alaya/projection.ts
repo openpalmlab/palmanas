@@ -404,6 +404,12 @@ export class Alaya {
    */
   private readonly byContent = new Map<string, Set<string>>();
   private readonly seedOrder = new Map<string, number>();
+  /**
+   * How many active seeds hold each trust, so a dream ceiling over every active seed (no `base_seeds`) reads five
+   * counters instead of every seed. Every change to a seed's `active` or `nature` goes through putSeed, deactivate
+   * or a count(s, -1) / count(s, +1) pair around it.
+   */
+  private readonly activeTrust = new Map<Trust, number>();
   private readonly producerMap = new Map<string, Set<number>>();
   private readonly dreams = new Map<number, DreamInfo>();
   /** seq of every dream record, tombstones included: the n-th is batch b<n>. */
@@ -619,8 +625,28 @@ export class Alaya {
   private putSeed(s: SeedRec): void {
     const prev = this.seedMap.get(s.id);
     if (prev === undefined) this.seedOrder.set(s.id, this.seedOrder.size);
+    else this.count(prev, -1);
     this.seedMap.set(s.id, s);
+    this.count(s, 1);
     this.recontent(s.id, prev?.content, s.content);
+  }
+
+  /** Add (1) or remove (-1) seed s, as it is now, to or from the active-seed trust counts; an inactive seed counts nowhere. */
+  private count(s: SeedRec, d: 1 | -1): void {
+    if (!s.active) return;
+    const n = (this.activeTrust.get(s.nature.trust) ?? 0) + d;
+    if (n === 0) this.activeTrust.delete(s.nature.trust);
+    else this.activeTrust.set(s.nature.trust, n);
+  }
+
+  private deactivate(s: SeedRec): void {
+    this.count(s, -1);
+    s.active = false;
+  }
+
+  /** The distinct trusts of the active seeds (what a dream ceiling over every active seed takes the lowest of). */
+  private activeSeedTrusts(): Trust[] {
+    return [...this.activeTrust.keys()];
   }
 
   /** Move seed id from the index entry of its old content to that of its new one. */
@@ -735,10 +761,10 @@ export class Alaya {
     for (const s of this.seedMap.values()) {
       // spec v1 (section 11.8): a ruleset-1 habit is recomputed from its remaining sources instead.
       if (s.habit) {
-        if (s.active && habitRests(s.habit, t) && !this.habitStands(s.habit).valid) s.active = false;
+        if (s.active && habitRests(s.habit, t) && !this.habitStands(s.habit).valid) this.deactivate(s);
         continue;
       }
-      if (s.sources.includes(t) || creatorOf(s) === t) s.active = false;
+      if (s.sources.includes(t) || creatorOf(s) === t) this.deactivate(s);
     }
   }
 
@@ -750,17 +776,24 @@ export class Alaya {
    */
   private enforceRetractions(s: SeedRec): void {
     if (s.habit) {
-      if (!this.habitStands(s.habit).valid) s.active = false;
+      if (!this.habitStands(s.habit).valid) this.deactivate(s);
       return;
     }
     const creator = creatorOf(s);
-    if (s.sources.some((x) => this.retracted.has(x)) || (creator !== undefined && this.retracted.has(creator))) s.active = false;
+    if (s.sources.some((x) => this.retracted.has(x)) || (creator !== undefined && this.retracted.has(creator))) this.deactivate(s);
   }
 
-  /** Rule context for dream changes and confirmations at the current position. */
-  private ctx(): PromotionContext {
+  /**
+   * Rule context for dream changes and confirmations at the current position. The rules look a seed up only by a
+   * change's seed_id (evaluateChange; checkConfirmation reads none), so only the seeds named in `ids` are put in:
+   * a context over every seed made each dream record read every seed.
+   */
+  private ctx(ids: Iterable<string> = []): PromotionContext {
     const seeds: Record<string, SeedState> = {};
-    for (const s of this.seedMap.values()) seeds[s.id] = this.stateOf(s);
+    for (const id of ids) {
+      const s = this.seedMap.get(id);
+      if (s !== undefined) seeds[id] = this.stateOf(s);
+    }
     return { ...this.obsSet, seeds, checks: this.checks, configs: this.configs };
   }
 
@@ -782,7 +815,7 @@ export class Alaya {
     const raw = objs(p.changes);
     const changes = raw.map(toChange);
     const idsOk = checkBatchIds(batchNo, { batch_id: batch.batch_id, changes }).ok;
-    const ctx = this.ctx();
+    const ctx = this.ctx(changes.map((c) => c.seed_id));
     const results = changes.map((c): ChangeResult => {
       if (!idsOk) return { verdict: "rejected", rule: "batch.ids" };
       const res = evaluateChange(ctx, batch, c);
@@ -1022,7 +1055,7 @@ export class Alaya {
     const edges = (): Edge[] => c.evidence.map((s) => ({ type: "cause", ref: this.ref(s) }));
     if (c.op === "invalidate" && prev) {
       Object.assign(prev, this.supersede(prev, c, undefined));
-      prev.active = false;
+      this.deactivate(prev);
       prev.version += 1;
       prev.ingested_at = ts;
       return { before, after: prev.version };
@@ -1158,10 +1191,12 @@ export class Alaya {
       // update -> previous content; invalidate -> active again; create -> invalidated. Versions only go up.
       // Spec section 12.2 item 5: the segments come back with the body; a rollback of a create withdraws the seed.
       if (u.before === undefined) {
-        s.active = false;
+        this.deactivate(s);
         s.rolledOut = true;
       } else {
+        this.count(s, -1);
         Object.assign(s, bodyOf({ ...s, ...u.before }));
+        this.count(s, 1);
         this.recontent(id, before.content, s.content);
         if (u.before.habit === undefined) delete s.habit;
       }
@@ -1288,7 +1323,7 @@ export class Alaya {
       ? strs(r.payload.base_seeds)
           .filter((id) => !this.purgedId(id))
           .map((id) => this.seedMap.get(id)?.nature.trust ?? "model")
-      : [...this.seedMap.values()].filter((s) => s.active).map((s) => s.nature.trust);
+      : this.activeSeedTrusts();
     this.checkCeiling(r.seq, trustOf(r.payload.ceiling), dreamCeiling(this.resolvable(), recs, base));
   }
 
@@ -1696,7 +1731,7 @@ export class Alaya {
     const recs = this.rangeRecords(fromSeq, toSeq, false);
     const base = baseSeeds
       ? baseSeeds.map((id) => this.seedMap.get(id)?.nature.trust ?? "model")
-      : [...this.seedMap.values()].filter((s) => s.active).map((s) => s.nature.trust);
+      : this.activeSeedTrusts();
     return dreamCeiling(this.obsSet, recs, base);
   }
 
