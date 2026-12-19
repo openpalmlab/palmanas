@@ -227,6 +227,11 @@ export interface CheckRecord { salt?: string; payload: Record<string, Json> }
 /** seq: the dream record's position, which selects the effective config. */
 export interface Batch { batch_id: string; model: string; ceiling: Trust; seq: number }
 export interface PromotionContext extends ObsSet {
+  /**
+   * Only the seeds named by the seed_id of a change in this batch, not every seed (the host builds it so): the
+   * rules look a seed up by a change's seed_id alone (evaluateChange; checkConfirmation reads none), so other seeds
+   * would change nothing. A seed_id with no entry here is target.missing.
+   */
   seeds: Record<string, SeedState>;
   checks: Record<string, CheckRecord>;
   configs: ConfigRecord[];
@@ -776,8 +781,10 @@ const sameNature = (a: Nature | undefined, b: Nature) => a !== undefined && a.tr
  * non-rejected dream changes on tainted seeds, certain live producers of
  * tainted seeds, and ambiguous perfumes whose candidates are all tainted with
  * no create option. An ambiguous perfume with some tainted candidates is
- * unverifiable. Unverifiable records exclude offenders. Linear in the log
- * times the number of seeds a perfume is compared with.
+ * unverifiable. Unverifiable records exclude offenders. A perfume is compared
+ * only with the seeds of its content and the opaque seeds whose state is
+ * unknown, and a retract only with the seeds resting on its target, so the
+ * replay no longer grows with the log times the number of seeds.
  *
  * The lineage replay reads only the log as it is after the purge (which
  * records are tombstones), never S0; S0 enters only through the cause edges
@@ -944,6 +951,62 @@ function replayLineage(log: readonly LogEntry[]): LineageResult {
   const isOpaque = (sd: Lineage) => sd.opaque || sd.entered < lastPurgedSwitch;
   const touched = new Map<string, number>(); // seed -> seq of the last live switch or rollback that changed it
   const stateOf = (sd: Lineage): LineageState => ({ content: sd.content, sources: sd.sources, kind: sd.kind, nature: sd.nature, active: sd.active });
+  const known = (sd: Lineage) => sd.content !== undefined && sd.nature !== undefined && sd.sources !== undefined;
+  // Indexes over the seeds now in `seeds`, so a perfume and a retract look only at the seeds they can concern instead
+  // of every seed. A perfume fits only a naming seed with its content and a known state, or (when that seed is
+  // opaque) a seed of kind naming or unknown whose state is unknown; a retract of t concerns only the seeds whose
+  // sources hold t. Opacity and `active` are read at lookup time, so a purged switch still turns every older seed
+  // opaque in O(1). Every assignment to a seed's kind, content, nature or sources goes through `put` or `reindex`.
+  const byContent = new Map<string, Set<Lineage>>(); // naming seeds with a known state, by content
+  const blank = new Set<Lineage>(); // seeds of kind naming or unknown whose state is unknown
+  const bySource = new Map<number, Set<Lineage>>(); // observation or perfume seq -> seeds whose sources hold it
+  const idOf = new Map<Lineage, string>();
+  const rank = new Map<string, number>(); // seed id -> its position in `seeds` (a Map keeps a key's first position)
+  const slotOf = new Map<Lineage, Set<Lineage>>();
+  const sourcesOf = new Map<Lineage, Set<number>>(); // the sources each seed is filed under in bySource
+  const unindex = (sd: Lineage) => {
+    slotOf.get(sd)?.delete(sd);
+    slotOf.delete(sd);
+    for (const s of sourcesOf.get(sd) ?? []) bySource.get(s)?.delete(sd);
+    sourcesOf.delete(sd);
+  };
+  const reindex = (sd: Lineage) => {
+    unindex(sd);
+    let slot: Set<Lineage> | undefined;
+    if (!known(sd)) {
+      if (sd.kind === "naming" || sd.kind === undefined) slot = blank;
+    } else if (sd.kind === "naming") {
+      const content = sd.content as string;
+      slot = byContent.get(content) ?? new Set();
+      byContent.set(content, slot);
+    }
+    if (slot) {
+      slot.add(sd);
+      slotOf.set(sd, slot);
+    }
+    if (sd.sources) {
+      for (const s of sd.sources) {
+        const holders = bySource.get(s) ?? new Set();
+        holders.add(sd);
+        bySource.set(s, holders);
+      }
+      sourcesOf.set(sd, sd.sources);
+    }
+  };
+  /** seeds.set, keeping the indexes: the seed it replaces leaves them. */
+  const put = (id: string, sd: Lineage) => {
+    const old = seeds.get(id);
+    if (old) {
+      unindex(old);
+      idOf.delete(old);
+    }
+    if (!rank.has(id)) rank.set(id, rank.size);
+    seeds.set(id, sd);
+    idOf.set(sd, id);
+    reindex(sd);
+  };
+  /** Earlier in the projection (section 4); a tie goes to the seed first in `seeds`, as a stable sort over it would. */
+  const enteredFirst = (a: Lineage, b: Lineage) => a.born < b.born || (a.born === b.born && (rank.get(idOf.get(a) ?? "") ?? 0) < (rank.get(idOf.get(b) ?? "") ?? 0));
   const ambiguous = new Map<number, Ambiguous>();
   const unverifiable = new Set<number>();
   const settle = (sd: Lineage) => {
@@ -1007,7 +1070,7 @@ function replayLineage(log: readonly LogEntry[]): LineageResult {
     if (e.type === "retract" && !e.tombstone) {
       const t = Number(p.target);
       retracted.add(t);
-      for (const sd of seeds.values()) if (sd.sources?.has(t)) sd.active = false;
+      for (const sd of bySource.get(t) ?? []) sd.active = false;
       const created = seeds.get(`p${t}`);
       if (created) created.active = false;
     } else if (e.type === "perfume") {
@@ -1024,36 +1087,35 @@ function replayLineage(log: readonly LogEntry[]): LineageResult {
       const nature = derivePerfume(obs, content, cites, ((p.activity as Obj | undefined)?.ceiling ?? "model") as Trust);
       if ("error" in nature) {
         // A tombstoned cite leaves the effect unknown; a cite retracted before it means no effect.
-        if (named.has(id)) seeds.set(id, newSeed({ opaque: true, kind: "naming", producers: new Set([e.seq]), born: e.seq }));
+        if (named.has(id)) put(id, newSeed({ opaque: true, kind: "naming", producers: new Set([e.seq]), born: e.seq }));
         continue;
       }
       if (named.has(id)) {
-        seeds.set(id, newSeed({ content, sources: new Set(cites), kind: "naming", nature, producers: new Set([e.seq]), born: e.seq }));
+        put(id, newSeed({ content, sources: new Set(cites), kind: "naming", nature, producers: new Set([e.seq]), born: e.seq }));
         continue;
       }
       const fits = (sd: Lineage) =>
         sd.active && sd.kind === "naming" && sd.content === content && sameNature(sd.nature, nature) && cites.every((c) => sd.sources?.has(c));
+      // Only seeds with this content can fit; opaque seeds whose state is unknown are in `blank`.
+      const same = byContent.get(content) ?? new Set<Lineage>();
       // Several fitting seeds: the one that entered the projection first is reinforced (section 4).
-      const certain = [...seeds.values()].filter((sd) => !isOpaque(sd) && fits(sd)).sort((a, b) => a.born - b.born)[0];
+      let certain: Lineage | undefined;
+      for (const sd of same) if (!isOpaque(sd) && fits(sd) && (certain === undefined || enteredFirst(sd, certain))) certain = sd;
       // An opaque seed a live record still references was not changed by the purged record (a complete purge
       // removes every producer and citer of a seed it affects), so its last known state still holds: only a
       // perfume that fits that state can have reinforced it. Opaque seeds whose state is unknown fit anything.
-      const known = (sd: Lineage) => sd.content !== undefined && sd.nature !== undefined && sd.sources !== undefined;
       // Only an opaque seed that entered the projection before the earliest certain match can take precedence.
-      const opaqueFits = [...seeds.values()].filter(
-        (sd) =>
-          isOpaque(sd) &&
-          sd.active &&
-          (sd.kind === "naming" || sd.kind === undefined) &&
-          (known(sd) ? fits(sd) : true) &&
-          sd.born < (certain?.born ?? Number.POSITIVE_INFINITY),
-      );
+      const bound = certain?.born ?? Number.POSITIVE_INFINITY;
+      const opaqueFits = [
+        ...[...same].filter((sd) => isOpaque(sd) && fits(sd) && sd.born < bound),
+        ...[...blank].filter((sd) => isOpaque(sd) && sd.active && sd.born < bound),
+      ];
       if (opaqueFits.length > 0) {
         // Ambiguous: an earlier opaque seed may still fit, or may have changed so that the certain match (or,
         // with none, a new p<k>) took the perfume. The replay records the candidates and does not guess.
         const fitting = new Set<Lineage>(opaqueFits);
         if (certain) fitting.add(certain);
-        const cands = new Set([...seeds].filter(([, sd]) => fitting.has(sd)).map(([x]) => x));
+        const cands = new Set([...fitting].map((sd) => idOf.get(sd) as string));
         ambiguous.set(e.seq, { cands, mayCreate: certain === undefined });
         for (const sd of fitting) {
           sd.amb.add(e.seq);
@@ -1063,7 +1125,7 @@ function replayLineage(log: readonly LogEntry[]): LineageResult {
         certain.v += 1;
         certain.producers.add(e.seq);
       } else {
-        seeds.set(id, newSeed({ content, sources: new Set(cites), kind: "naming", nature, producers: new Set([e.seq]), born: e.seq }));
+        put(id, newSeed({ content, sources: new Set(cites), kind: "naming", nature, producers: new Set([e.seq]), born: e.seq }));
       }
     } else if (e.type === "trace" && !e.tombstone) {
       check(objs(p.items).map((it) => [String(it.seed_id), Number(it.version)] as const), e.seq);
@@ -1101,13 +1163,13 @@ function replayLineage(log: readonly LogEntry[]): LineageResult {
             : undefined;
         if (c.op === "create") {
           const born = e.seq + i / (changes.length + 1);
-          seeds.set(x, newSeed({ content, sources: new Set(evidence), kind: kind ?? "naming", nature, producers: new Set([d]), born }));
+          put(x, newSeed({ content, sources: new Set(evidence), kind: kind ?? "naming", nature, producers: new Set([d]), born }));
           continue;
         }
         let sd = before;
         if (!sd) {
           sd = newSeed({ v: 0, opaque: true });
-          seeds.set(x, sd);
+          put(x, sd);
         }
         const base = Number(c.base_version);
         if (base === sd.v) exclude(x, sd);
@@ -1116,7 +1178,10 @@ function replayLineage(log: readonly LogEntry[]): LineageResult {
           settle(sd);
         }
         sd.v = base + 1;
-        if (c.op === "update") Object.assign(sd, { content, sources: new Set(evidence), nature });
+        if (c.op === "update") {
+          Object.assign(sd, { content, sources: new Set(evidence), nature });
+          reindex(sd);
+        }
         if (c.op === "invalidate") sd.active = false;
         sd.producers.add(d);
       }
@@ -1137,6 +1202,7 @@ function replayLineage(log: readonly LogEntry[]): LineageResult {
           // restored state is unknown, so the seed fits any perfume rather than its stale content.
           Object.assign(sd, { opaque: true, content: undefined, sources: undefined, nature: undefined });
         }
+        reindex(sd);
         // The host's retraction rules hold after a rollback too (spec sections 4 and 7): a restored seed resting on a retracted
         // observation, or created by a retracted perfume, stays inactive.
         const creator = /^p(\d+)$/.exec(x);
