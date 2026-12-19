@@ -410,6 +410,13 @@ export class Alaya {
    * or a count(s, -1) / count(s, +1) pair around it.
    */
   private readonly activeTrust = new Map<Trust, number>();
+  /**
+   * Record seq -> ids of the seeds that rested on it at some point (a source, or a ruleset-1 habit's source, quote or
+   * confirming reply), so a retract looks only at those seeds instead of every seed. Ids are only added, never
+   * removed: a retract re-checks each listed seed as it is now, so an id whose seed has moved on costs a lookup and
+   * nothing else. Every write that sets a seed's sources or habit basis goes through putSeed or fileRests.
+   */
+  private readonly restingOn = new Map<number, Set<string>>();
   private readonly producerMap = new Map<string, Set<number>>();
   private readonly dreams = new Map<number, DreamInfo>();
   /** seq of every dream record, tombstones included: the n-th is batch b<n>. */
@@ -629,6 +636,22 @@ export class Alaya {
     this.seedMap.set(s.id, s);
     this.count(s, 1);
     this.recontent(s.id, prev?.content, s.content);
+    this.fileRests(s);
+  }
+
+  /** List seed s under every record it rests on now (restingOn). */
+  private fileRests(s: SeedRec): void {
+    const on = (q: number) => {
+      const ids = this.restingOn.get(q) ?? new Set<string>();
+      ids.add(s.id);
+      this.restingOn.set(q, ids);
+    };
+    for (const q of s.sources) on(q);
+    if (s.habit) {
+      for (const q of s.habit.sources) on(q);
+      if (s.habit.route.kind === "A") for (const q of s.habit.route.quotes) on(q);
+      else on(s.habit.route.reply);
+    }
   }
 
   /** Add (1) or remove (-1) seed s, as it is now, to or from the active-seed trust counts; an inactive seed counts nowhere. */
@@ -757,8 +780,13 @@ export class Alaya {
     // Versions before the retraction stay as they were (no version change).
     this.retracted.add(t);
     // Only t is new: no active seed rests on an earlier retraction (cites and evidence must be live, and a
-    // rollback re-applies enforceRetractions), so checking t alone is the same as re-checking them all.
-    for (const s of this.seedMap.values()) {
+    // rollback re-applies enforceRetractions), so checking t alone is the same as re-checking them all. Only the
+    // seeds listed under t and the seed p<t> can rest on t.
+    const ids = new Set(this.restingOn.get(t));
+    ids.add(`p${t}`);
+    for (const id of ids) {
+      const s = this.seedMap.get(id);
+      if (s === undefined) continue;
       // spec v1 (section 11.8): a ruleset-1 habit is recomputed from its remaining sources instead.
       if (s.habit) {
         if (s.active && habitRests(s.habit, t) && !this.habitStands(s.habit).valid) this.deactivate(s);
@@ -1199,6 +1227,7 @@ export class Alaya {
         this.count(s, 1);
         this.recontent(id, before.content, s.content);
         if (u.before.habit === undefined) delete s.habit;
+        this.fileRests(s);
       }
       s.version += 1;
       const open = s.segments.at(-1);
@@ -1249,6 +1278,7 @@ export class Alaya {
     const route: HabitBasis["route"] =
       info.raw[i]?.verdict === "pending" ? { kind: "B", reply: num(this.checks[String(num(conf?.verdict))]?.payload.reply) } : { kind: "A", quotes: [...(c.quotes ?? [])] };
     s.habit = { outcomes, sources: this.habitSourceSeqs(s.content, c.evidence), route };
+    this.fileRests(s);
   }
 
   /** `habitStanding` (src/rules-v1.ts) on the log as it is now: live is an observation neither retracted nor purged. */
