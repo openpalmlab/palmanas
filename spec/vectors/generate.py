@@ -1083,11 +1083,51 @@ def cascade_check(log, targets, stored, on_dream=None):
     ambiguous = {}  # perfume seq -> {"cands": set of seed ids, "may_create": bool}
     unverifiable = set()
 
-    def usable():
-        return {k: v for k, v in obs.items() if k not in retracted}
+    def usable(s):
+        return s in obs and s not in retracted
 
     def settle(sd):
         sd["amb"], sd["pending"] = set(), []
+
+    def known(sd):
+        return sd["content"] is not None and sd["nature"] is not None and sd["sources"] is not None
+
+    # Indexes over the seeds now in `seeds`, by seed id, so a perfume and a retract look only at the seeds they can
+    # concern instead of every seed: a perfume fits only a naming seed with its content and a known state, or (when
+    # that seed is opaque) a seed of kind naming or unknown whose state is unknown; a retract of t concerns only the
+    # seeds whose sources hold t. Opacity and "active" are read at lookup time, so a purged switch still turns every
+    # older seed opaque at once. Every change to a seed's kind, content, nature or sources goes through put or reindex.
+    by_content, blank, by_source = {}, set(), {}
+    slot_of, sources_of, rank = {}, {}, {}  # rank: a seed id's position in `seeds` (a dict keeps a key's first position)
+
+    def unindex(x):
+        slot = slot_of.pop(x, None)
+        if slot is not None:
+            slot.discard(x)
+        for s in sources_of.pop(x, ()):
+            by_source[s].discard(x)
+
+    def reindex(x):
+        unindex(x)
+        sd = seeds[x]
+        slot = None
+        if not known(sd):
+            if sd["kind"] in ("naming", None):
+                slot = blank
+        elif sd["kind"] == "naming":
+            slot = by_content.setdefault(sd["content"], set())
+        if slot is not None:
+            slot.add(x)
+            slot_of[x] = slot
+        if sd["sources"] is not None:
+            for s in sd["sources"]:
+                by_source.setdefault(s, set()).add(x)
+            sources_of[x] = sd["sources"]
+
+    def put(x, sd):
+        rank.setdefault(x, len(rank))
+        seeds[x] = sd
+        reindex(x)
 
     missing = set()  # records missing from the cascade in every attribution
     state = {"budget": 8 * len(log)}
@@ -1145,9 +1185,8 @@ def cascade_check(log, targets, stored, on_dream=None):
         if t == "retract" and not tomb:
             target = p["target"]
             retracted.add(target)
-            for sd in seeds.values():
-                if sd["sources"] is not None and target in sd["sources"]:
-                    sd["active"] = False
+            for x in by_source.get(target, ()):
+                seeds[x]["active"] = False
             if f"p{target}" in seeds:
                 seeds[f"p{target}"]["active"] = False
         elif t == "perfume":
@@ -1159,39 +1198,39 @@ def cascade_check(log, targets, stored, on_dream=None):
             if inp["suggested_kind"] != "naming" or importance is None or importance < threshold_at(configs, seq):
                 continue
             content, cites, pid = inp["content"], inp["cites"], f"p{seq}"
-            ok = usable()
-            if not cites or any(c not in ok for c in cites):
+            if not cites or not all(usable(c) for c in cites):
                 if pid in named:
-                    seeds[pid] = make_seed(opaque=True, kind="naming", producers={seq}, born=seq)
+                    put(pid, make_seed(opaque=True, kind="naming", producers={seq}, born=seq))
                 continue
-            nature = derive_nature(ok, content, cites, p.get("activity", {}).get("ceiling", "model"))
+            nature = derive_nature(obs, content, cites, p.get("activity", {}).get("ceiling", "model"))
             if pid in named:
-                seeds[pid] = make_seed(content=content, sources=set(cites), kind="naming", nature=nature, producers={seq}, born=seq)
+                put(pid, make_seed(content=content, sources=set(cites), kind="naming", nature=nature, producers={seq}, born=seq))
                 continue
 
             def fits(sd):
                 return (sd["active"] and sd["kind"] == "naming" and sd["content"] == content and sd["nature"] is not None
                         and all(sd["nature"][k] == nature[k] for k in ("trust", "realm", "status"))
                         and sd["sources"] is not None and set(cites) <= sd["sources"])
-            # several fitting seeds: the one that entered the projection first is reinforced (section 4)
-            certain = min((sd for sd in seeds.values() if not is_opaque(sd) and fits(sd)), key=lambda sd: sd["born"], default=None)
-            def known(sd):
-                return sd["content"] is not None and sd["nature"] is not None and sd["sources"] is not None
+            # only seeds with this content can fit; opaque seeds whose state is unknown are in blank
+            same = by_content.get(content, set())
+            # several fitting seeds: the one that entered the projection first is reinforced (section 4); a tie goes
+            # to the seed first in `seeds`
+            cx = min((x for x in same if not is_opaque(seeds[x]) and fits(seeds[x])), key=lambda x: (seeds[x]["born"], rank[x]), default=None)
+            certain = seeds[cx] if cx is not None else None
             bound = certain["born"] if certain is not None else float("inf")
-            opaque_fits = [sd for sd in seeds.values() if is_opaque(sd) and sd["active"] and sd["kind"] in ("naming", None)
-                           and (fits(sd) if known(sd) else True) and sd["born"] < bound]
+            opaque_fits = ([x for x in same if is_opaque(seeds[x]) and fits(seeds[x]) and seeds[x]["born"] < bound]
+                           + [x for x in blank if is_opaque(seeds[x]) and seeds[x]["active"] and seeds[x]["born"] < bound])
             if opaque_fits:
-                fitting = opaque_fits + ([certain] if certain is not None else [])
-                cands = {x for x, sd in seeds.items() if any(sd is f for f in fitting)}
+                cands = set(opaque_fits) | ({cx} if cx is not None else set())
                 ambiguous[seq] = {"cands": cands, "may_create": certain is None}
-                for sd in fitting:
-                    sd["amb"].add(seq)
-                    sd["pending"].append(seq)
+                for x in cands:
+                    seeds[x]["amb"].add(seq)
+                    seeds[x]["pending"].append(seq)
             elif certain is not None:
                 certain["v"] += 1
                 certain["producers"].add(seq)
             else:
-                seeds[pid] = make_seed(content=content, sources=set(cites), kind="naming", nature=nature, producers={seq}, born=seq)
+                put(pid, make_seed(content=content, sources=set(cites), kind="naming", nature=nature, producers={seq}, born=seq))
         elif t == "trace" and not tomb:
             check([(it["seed_id"], it["version"]) for it in p["items"]], seq)
         elif t == "dream" and not tomb:
@@ -1209,7 +1248,6 @@ def cascade_check(log, targets, stored, on_dream=None):
                 epoch["last_purged_switch"] = seq
                 continue
             ceiling = dream["payload"].get("ceiling", "model")
-            ok = usable()
             changes = dream["payload"]["changes"]
             for i, c in enumerate(changes):  # the dream's changes order, whatever the order of applied
                 if c["change_id"] not in p.get("applied", []):
@@ -1223,16 +1261,16 @@ def cascade_check(log, targets, stored, on_dream=None):
                 kind = c.get("kind") or (before["kind"] if before is not None else None)
                 content = c.get("content")
                 evidence = c["evidence"]
-                nature = (derive_nature(ok, content, evidence, ceiling)
-                          if kind == "naming" and content is not None and all(s in ok for s in evidence) else None)
+                nature = (derive_nature(obs, content, evidence, ceiling)
+                          if kind == "naming" and content is not None and all(usable(s) for s in evidence) else None)
                 if c["op"] == "create":
-                    seeds[x] = make_seed(content=content, sources=set(evidence), kind=kind or "naming", nature=nature, producers={d},
-                                        born=seq + i / (len(changes) + 1))
+                    put(x, make_seed(content=content, sources=set(evidence), kind=kind or "naming", nature=nature, producers={d},
+                                   born=seq + i / (len(changes) + 1)))
                     continue
                 sd = before
                 if sd is None:
                     sd = make_seed(v=0, opaque=True)
-                    seeds[x] = sd
+                    put(x, sd)
                 if c["base_version"] == sd["v"]:
                     exclude(x, sd)
                 else:
@@ -1241,6 +1279,7 @@ def cascade_check(log, targets, stored, on_dream=None):
                 sd["v"] = c["base_version"] + 1
                 if c["op"] == "update":
                     sd.update(content=content, sources=set(evidence), nature=nature)
+                    reindex(x)
                 if c["op"] == "invalidate":
                     sd["active"] = False
                 sd["producers"].add(d)
@@ -1259,6 +1298,7 @@ def cascade_check(log, targets, stored, on_dream=None):
                         sd.update(snapshots[key])
                 elif not (p["target"] in purged_switches and touched.get(x, -1) < p["target"]):
                     sd.update(opaque=True, content=None, sources=None, nature=None)
+                reindex(x)
                 creator = re.fullmatch(r"p(\d+)", x)
                 if any(s in retracted for s in (sd["sources"] or ())) or (creator and int(creator.group(1)) in retracted):
                     sd["active"] = False
