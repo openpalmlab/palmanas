@@ -65,13 +65,19 @@ function realish(p: string): string {
   return resolve(realpathSync.native(head), ...tail);
 }
 
-/** Refuses a results directory inside `repo` (by real path, case-insensitively on Windows) or one that is not empty. */
-export function checkOut(out: string, repo: string = REPO_ROOT): string {
+/** The real path of `p`; refuses one inside `repo` (case-insensitively on Windows) with `refusal`. */
+export function outsideRepo(p: string, refusal: string, repo: string = REPO_ROOT): string {
   const fold = (s: string) => (process.platform === "win32" ? s.toLowerCase() : s);
-  const o = realish(out);
+  const o = realish(p);
   const rel = relative(fold(realish(repo)), fold(o));
   const outside = rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel);
-  if (!outside) throw new OptionsError("--out must be outside the repository: results are never written into it");
+  if (!outside) throw new OptionsError(refusal);
+  return o;
+}
+
+/** Refuses a results directory inside `repo` or one that is not empty. */
+export function checkOut(out: string, repo: string = REPO_ROOT): string {
+  const o = outsideRepo(out, "--out must be outside the repository: results are never written into it", repo);
   if (existsSync(o) && readdirSync(o).length > 0) throw new OptionsError("--out must be a new or empty directory");
   return o;
 }
