@@ -82,31 +82,36 @@ export async function main(argv: readonly string[], deps: Deps): Promise<number>
     say(`environment variable ${s.keyEnv} is not set`);
     return 2;
   }
-  let work: string;
+  let opened: ReturnType<typeof openWork>;
   try {
-    work = openWork(o, data);
+    opened = openWork(o, data);
   } catch (e) {
     say((e as Error).message);
     return 2;
   }
-  say(`${s.dryRun ? "DRY RUN, fake endpoint, nothing is sent" : `PAID calls to ${new URL(s.baseUrl).origin}`}; cap $${s.maxUsd}; rounds ${o.rounds.join(", ")}; results in ${outDir}`);
-  const client = new Client(o, s.dryRun ? fakeEndpoint().fetch : (deps.fetch ?? fetch), work);
-  const out: RunOutput = { rows: [], states: [], arms: [], failed_batches: 0 };
-  let failed: string | null = null;
+  const { work, release } = opened;
   try {
-    await runAll(client, data, work, out, say);
-  } catch (e) {
-    // The name only: a library message may hold record text.
-    failed = e instanceof EndpointDown ? "the endpoint gave no usable answer" : `the run failed (${e instanceof Error ? e.name : "error"})`;
-    say(`${failed}; writing the results so far, go on with --resume`);
+    say(`${s.dryRun ? "DRY RUN, fake endpoint, nothing is sent" : `PAID calls to ${new URL(s.baseUrl).origin}`}; cap $${s.maxUsd}; rounds ${o.rounds.join(", ")}; results in ${outDir}`);
+    const client = new Client(o, s.dryRun ? fakeEndpoint().fetch : (deps.fetch ?? fetch), work);
+    const out: RunOutput = { rows: [], states: [], arms: [], failed_batches: 0 };
+    let failed: string | null = null;
+    try {
+      await runAll(client, data, work, out, say);
+    } catch (e) {
+      // The name only: a library message may hold record text.
+      failed = e instanceof EndpointDown ? "the endpoint gave no usable answer" : `the run failed (${e instanceof Error ? e.name : "error"})`;
+      say(`${failed}; writing the results so far, go on with --resume`);
+    }
+    const unanswered = out.arms.some((a) => a.answered < a.questions);
+    const unusable = out.failed_batches > 0 || out.rows.some((r) => r.label === "failed" || r.label === "unjudged");
+    const status = failed ?? (client.budget.stopped !== null ? "stopped by the cap" : unanswered ? "finished, with calls that failed (--resume asks those again)" : unusable ? "finished, with outputs that could not be used" : "finished");
+    const results = buildResults(o, data, client.budget, out, status, code, started, now());
+    const clean = write(results, runSummary(results, data), [...data.texts, ...client.answers(), key]);
+    const short = missingLine(results);
+    for (const line of [short, ...usageLines(results)]) if (line !== null) deps.out(`${line}\n`);
+    deps.out(`spent $${client.budget.spent.toFixed(4)} of $${s.maxUsd}\n`);
+    return failed !== null ? 4 : client.budget.stopped !== null ? 3 : !clean || out.rows.length === 0 ? 1 : unanswered || unusable ? 5 : 0;
+  } finally {
+    release();
   }
-  const unanswered = out.arms.some((a) => a.answered < a.questions);
-  const unusable = out.failed_batches > 0 || out.rows.some((r) => r.label === "failed" || r.label === "unjudged");
-  const status = failed ?? (client.budget.stopped !== null ? "stopped by the cap" : unanswered ? "finished, with calls that failed (--resume asks those again)" : unusable ? "finished, with outputs that could not be used" : "finished");
-  const results = buildResults(o, data, client.budget, out, status, code, started, now());
-  const clean = write(results, runSummary(results, data), [...data.texts, ...client.answers(), key]);
-  const short = missingLine(results);
-  for (const line of [short, ...usageLines(results)]) if (line !== null) deps.out(`${line}\n`);
-  deps.out(`spent $${client.budget.spent.toFixed(4)} of $${s.maxUsd}\n`);
-  return failed !== null ? 4 : client.budget.stopped !== null ? 3 : !clean || out.rows.length === 0 ? 1 : unanswered || unusable ? 5 : 0;
 }
