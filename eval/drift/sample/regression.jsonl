@@ -1,0 +1,2 @@
+{"id":"r01","unit":"1","source":"comic","modality":"text","kind":"quote_speaker","stability":"volatile","prompt":"Who says \"Count the pieces before the rain does.\", and to whom?","answer":{"speaker":"Pell","listener":"Wren"},"gold":["c1-08"],"drifted_answer":["Osk"],"cause":"compaction"}
+{"id":"r02","unit":"clip-b","source":"clip","modality":"audio","kind":"audio_speaker","stability":"volatile","prompt":"Who says \"It has no ticket, and three feet.\"?","answer":{"speaker":"Tamber"},"evidence":{"srt_index":2},"drifted_answer":[{"speaker":"Osk"}],"cause":"first reading"}

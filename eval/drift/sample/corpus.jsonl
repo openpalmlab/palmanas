@@ -1,0 +1,17 @@
+{"id":"c1-01","unit":"1","order":1,"sequence":1,"text":"The kiln has been cold for nine days.","speaker":"Wren","listener":"Osk","place":"pottery yard","image":"p01_t01"}
+{"id":"c1-02","unit":"1","order":2,"sequence":2,"text":"Then who left the warm bowl on the step?","speaker":"Osk","listener":"Wren","place":"pottery yard","image":"p01_t02"}
+{"id":"c1-03","unit":"1","order":3,"sequence":3,"text":"Do not touch it, the glaze is still moving.","speaker":"Pell","listener":"Osk","place":"pottery yard","image":"p01_t02"}
+{"id":"c1-04","unit":"1","order":4,"sequence":4,"text":"A crane-shaped lantern swings above the empty well.","place":"well court","image":"p02_t01"}
+{"id":"c1-05","unit":"1","order":5,"sequence":5,"text":"I promised my aunt I would never open this lid.","speaker":"Osk","place":"well court","image":"p02_t02"}
+{"id":"c1-06","unit":"1","order":6,"sequence":6,"text":"Your aunt lit the kiln herself last night.","speaker":"Wren","listener":"Osk","place":"well court","image":"p02_t03"}
+{"id":"c1-07","unit":"1","order":7,"sequence":7,"text":"Osk drops the lid and it splits in two.","place":"well court","image":"p03_t01"}
+{"id":"c1-08","unit":"1","order":8,"sequence":8,"text":"Count the pieces before the rain does.","speaker":"Pell","listener":"Wren","place":"well court","image":"p03_t02"}
+{"id":"c1-09","unit":"1","order":9,"sequence":9,"text":"Two halves, one hinge, no bowl.","speaker":"Wren","listener":"Pell","place":"well court","image":"p03_t02"}
+{"id":"c1-10","unit":"1","order":10,"sequence":10,"text":"The bowl walks across the roof tiles on three clay feet.","place":"yard roof","image":"p04_t01"}
+{"id":"c1-11","unit":"1","order":11,"sequence":11,"text":"It only wanted to see the river.","speaker":"Pell","listener":"Wren","place":"yard roof","image":"p04_t02"}
+{"id":"s1-01","unit":"clip-a","order":1,"occurred_at":"2001-04-01T10:00:00.000Z","text":"Is the ferry late, or are we early?","speaker":"Tamber","listener":"Wren","place":"ferry landing"}
+{"id":"s1-02","unit":"clip-a","order":2,"occurred_at":"2001-04-01T10:00:04.000Z","text":"Both. The river keeps its own clock.","speaker":"Wren","listener":"Tamber","place":"ferry landing"}
+{"id":"s1-03","unit":"clip-a","order":3,"occurred_at":"2001-04-01T10:00:09.000Z","text":"Something small just stepped on my shoe.","speaker":"Tamber","listener":"Wren","place":"ferry landing"}
+{"id":"s1-04","unit":"clip-b","order":1,"occurred_at":"2001-04-01T11:00:00.000Z","text":"Let the bowl have the window seat.","speaker":"Osk","listener":"Tamber","place":"ferry cabin"}
+{"id":"s1-05","unit":"clip-b","order":2,"occurred_at":"2001-04-01T11:00:05.000Z","text":"It has no ticket, and three feet.","speaker":"Tamber","listener":"Osk","place":"ferry cabin"}
+{"id":"s1-06","unit":"clip-b","order":3,"occurred_at":"2001-04-01T11:00:09.000Z","text":"Then I will pay for the feet.","speaker":"Osk","listener":"Tamber","place":"ferry cabin"}
