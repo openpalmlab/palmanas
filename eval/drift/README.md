@@ -1,8 +1,8 @@
 # Drift eval
 
-When long narrative material goes through palmanas, do consolidated seeds bind a line to the wrong speaker, place or order more often than the raw observations do? This eval holds the parts of the answer that cost nothing: the input checks, the recall measurement over the raw observations, and the scoring rules for answers. **Not here yet**: the dream rounds, the answerer, the judge and the run that ties them together. `score.ts` is what they will be scored with; today only the tests (`test/eval-drift.test.ts`) call it.
+When long narrative material goes through palmanas, do consolidated seeds bind a line to the wrong speaker, place or order more often than the raw observations do? `validate` and `recall` are free and offline. **`run` makes paid calls.**
 
-Run by hand, never by `npm test` or CI. Needs Node >= 22.13 and `npm ci`; runs from the repository root. No network, no key, no environment variable.
+Run by hand, never by `npm test` or CI (the offline tests drive the same code against a fake endpoint). Needs Node >= 22.13 and `npm ci`; runs from the repository root.
 
 ```powershell
 node eval/drift/run.mjs validate --corpus <file> --questions <file> [--regression <file>] [--aliases <file>]
@@ -17,7 +17,27 @@ node eval/drift/run.mjs recall --corpus <file> --questions <file> [--regression 
 - `validate` checks every input and prints counts (per kind, not scorable, without a link) and ids. A problem names the record's id or line and the rule, never what the record says.
 - `recall` writes each corpus record as one observation into a fresh namespace under `<out>/work`, recalls every linked question with `observed: "only"`, and reports R@5 and R@10 per kind, modality and stability. BM25, no dream. Query sanitizing is off: it is there for agents that paste prompts into a query, and would cut the items off an ordering question.
 
-Exit codes: 0 done, 1 the inputs have problems, no question is linked or a report needed redacting, 2 usage.
+Exit codes: 0 done, 1 the inputs have problems, nothing was scored or a report needed redacting, 2 usage, 3 the cap stopped the run, 4 the run failed (what was finished is written).
+
+## The paid run
+
+```powershell
+node eval/drift/run.mjs run --paid --corpus <file> --questions <file> --base-url https://<gateway>/v1 --allow-external-llm --model <dream-model> --answer-model <model> --answer-price-in <usd> --answer-price-out <usd> --judge-model <model> --judge-price-in <usd> --judge-price-out <usd> --key-env GW_KEY --price-in <usd-per-MTok-in> --price-out <usd-per-MTok-out> --max-usd <cap> --out <dir outside the repo>
+```
+
+Try it first with `run --sample --dry-run --max-usd 1 --out <dir>`: a built-in fake endpoint, nothing sent. The endpoint, key, price, consent and cap flags are the acceptance harness's and follow its rules (`eval/acceptance/README.md`): `--max-usd` has no default, each request's worst case (its bytes as input tokens, the full output limit) is reserved before it is sent, and nothing is retried. Every request of all three roles goes through the one cap. Besides the cap, `run` needs `--paid` on the command line (not in a config file) unless it is a dry run. The answerer defaults to the dream's model and the judge to the answerer's, prices included; a role with a model of its own needs its own `--answer-price-in/-out` or `--judge-price-in/-out`, since the cap means nothing with an unknown price.
+
+When the cap stops a run, what was answered is scored and written, and the summary, the terminal and `incomplete` in `results.json` say how many answers are missing and in which rounds and arms.
+
+1. **Round 0**: the observations. Rounds 1 to the last of `--rounds` (default `0,1,2,4`): the dream reads the whole corpus in batches of about `--batch-bytes` (default 65536), each with the active seeds that cite its records. A later round reads the observations again; palmanas has no round over seeds alone, since a change must cite observations in the data it was given.
+2. **State**: after each round the log is copied to `<out>/work/states/r<n>`, and its digest is reported. All arms of a round read that copy. Dreams are not repeatable, so rates of two runs are rates of two states.
+3. **Arms**: `observed` off (seeds), also (both, up to `--k` of each), only (observations). `recall` writes no trace, so arms cannot influence each other.
+4. **Answerer**: gets the question, the fields to fill in and the recalled texts; never the gold answer, the evidence or the question's unit. With nothing recalled no call is made and every field is missing. Identical requests (observations do not change between rounds) are asked once and share the answer; after a failed call the next arm asks for itself, under the cap like any other call.
+5. **Judge**: only where the rules above need one. It gets the question, the right value, the evidence note and the answer, not the arm.
+
+`--resume <earlier out>` with a new `--out` goes on from an earlier run with the same inputs and settings: finished batches, answers and judgements are not paid for again, failed calls are asked again, and the cap covers the earlier spending too. A dream batch whose call failed at the endpoint stops the run; one whose output was unusable is recorded as failed and the run goes on, so look at "failed batches" before reading a rate (truncated: lower `--batch-bytes` or raise `--max-tokens`).
+
+Other flags: `--k` (10), `--concurrency` (4, answers and judgements only), `--answer-max-tokens` (2048, judge too), `--seed` (bootstrap).
 
 ## Inputs
 
@@ -49,11 +69,11 @@ The observation is `[unit 1 | order 2 | image p01_t02 | place pottery yard] Osk 
 | `speech_nature` | `nature` or `answer` | `nature` |
 | `plot`, `line_scene` | `answer` or `scene` | `answer` |
 
-**Page references** (`img`, `page`, and the page an answer gives) are read by one rule: a bare number (`12`, `012.jpg`), or the number marked by `img`, `image`, `page`, `pg`, `p` or 页 (`img_045.jpg`, `page_0123`, `123 img_045 tile 01`), with an optional tile after it (`img_012_03`, `p02_t01`). Several numbers without a marker, two pages or a range are not guessed at: the question is not scorable. So is an order whose labels repeat.
+**Page references** (`img`, `page`, and the page an answer gives) are read by one rule: a bare number (`12`, `012.jpg`), or the number marked by `img`, `image`, `page`, `pg`, `p` or 页 (`img_045.jpg`, `page_0123`, `123 img_045 tile 01`), with an optional tile after it (`img_012_03`, `p02_t01`, `12 (tile 3)`) and an optional page count (`page 12 of 40`), which is ignored. `page no. 12` is a marker too. The answerer is asked for an integer only. Several numbers without a marker, two pages or a range are not guessed at: the question is not scorable. So is an order whose labels repeat.
 
 **Link to the corpus.** `gold`, a list of corpus ids, says which records hold the answer. Without it, a record is linked when it is in the question's `unit` and the question's `evidence` (an object or a list) points at it: `path` ends with the record's `image`, or `srt_index` (a whole number or a list of them) is its `order`. A question with neither is counted and left out of the recall measurement; nothing is guessed.
 
-**Regression set** (`--regression`): the same format plus `drifted_answer`, a list. It was chosen because it once went wrong, so it is always reported on its own.
+**Regression set** (`--regression`): the same format plus `drifted_answer`, a list. It was chosen because it once went wrong, so it is always reported on its own. A value counts as a "known error" when it repeats an entry of that list: a string (the speaker, line, nature or answer), an object with the keys of `answer` (`{"chapter": 3, "img": "p04"}`, `{"order": [...]}`), or for an order question the wrong order itself (`"CAB"`). A page or an order repeats when the rules below would call it `correct` against the wrong one. An entry nothing can be read from is counted in every report (`known_errors.unreadable`) and listed by `validate`.
 
 **Aliases** (`--aliases`): a JSON object of name to person id. Names compare after normalization. Without the file every spelling is its own person.
 
@@ -70,9 +90,17 @@ Each field of an answer gets one label. *Normalized* means NFKC (full and half w
 
 - "Maybe X", "X?" and "可能是 X" give the value X, unless the value as it stands is already right. Quoted lines are compared as they are: there a hedge is one of the words.
 - **Speaker, listener**: the same person id. A name nobody has goes to the judge, because it may describe an unnamed person fairly. Speaker and listener exchanged are both `drifted` and also counted as `swapped`.
-- **Location**: chapter and page both exact. Chapters compare as words and numbers with their separators (1-11 is neither 11-1 nor 111; "7" is "chapter 007"); the page is read as described under Inputs, and one that cannot be read is `missing`. The right chapter one page off is `drifted` and also counted as `near`. A wrong chapter is `drifted` whatever the page; a missing half is `missing`.
+- **Location**: chapter and page both exact. Chapters compare as words and numbers with their separators (1-11 is neither 11-1 nor 111). Only words that say "chapter" are ignored (chapter, chap, ch, episode, ep, unit, no, 第, 话, 章, 集, 回, 节): "7" is "chapter 007" and "第7话", but not "extra 7", "番外7" or "7: The Lid"; the page is read as described under Inputs, and one that cannot be read is `missing`. The right chapter one page off is `drifted` and also counted as `near`. A wrong chapter is `drifted` whatever the page; a missing half is `missing`.
 - **Order**: the full order exact, plus Kendall's tau over the items both orders hold. An item the question does not have is `invented`; an item named twice makes the order `drifted`; items left out with none out of place is `missing`.
-- **Quoted line**: identical once normalized is `correct`. A character error rate up to 0.15 goes to the judge. Above it the line is `drifted` when it is within 0.5 of the right line or 0.3 of any corpus line, else `invented`.
+- **Quoted line**: identical once normalized is `correct`. What stands between two digits is compared by what it can mean:
+
+  | between the digits | example | |
+  | --- | --- | --- |
+  | a pause in both (`、 , ; ! ? 。 ...` or a space) | 3！2！1！ and 3, 2, 1; 5、6个人 and 5,6个人 | `correct` |
+  | the same digits, but a reader must say whether the same numbers: a pause or a digit group (`, .` or a space before exactly three digits) against nothing, or two different separators | 10,000 and 10000; 3！2！1！ and 321; 5-6 and 5、6; 1.5 and 1-5 | judge |
+  | another separator against nothing, or the digits put together otherwise | 1.5 and 15; 1-11 and 11-1 | as any other difference |
+
+  A character error rate up to 0.15 goes to the judge. Above it the line is `drifted` when it is within 0.5 of the right line or 0.3 of any corpus line, else `invented`.
 - **Speech nature**: exact, from a closed list.
 - **Plot and scene**: identical once normalized is `correct`; anything else goes to the judge.
 
@@ -80,4 +108,4 @@ Each field of an answer gets one label. *Normalized* means NFKC (full and half w
 
 ## Results
 
-`results.json` (ids, ranks, counts, the commit) and `summary.md` go to `--out`. Before they are written, every string but the ids is scanned for the texts of the inputs, and a hit is replaced and turns the exit code to 1. ASCII texts under 8 characters are not looked for, since they occur in any report by chance; the reports themselves are plain ASCII, so a text in another script is found at any length. `<out>/work` holds the log, with the corpus in it: keep it as private as the input.
+`results.json` (ids, labels, ranks, counts, tokens, cost, models, the commit) and `summary.md` go to `--out`. Before they are written, every string but the ids is scanned for the texts of the inputs, what the models wrote and the key, and a hit is replaced and turns the exit code to 1. ASCII texts under 8 characters are not looked for, since they occur in any report by chance; the reports themselves are plain ASCII, so a text in another script is found at any length. `<out>/work` holds the logs with the corpus in them, and the models' answers: keep it as private as the input.

@@ -111,6 +111,21 @@ export function goldOf(kind: Kind, a: Obj, unit: string): Gold {
   }
 }
 
+/** One listed wrong answer of a question, as values of its scored fields; empty when none of them can be read from it. */
+export function knownWrong(q: Pick<Question, "fields" | "unit">, d: unknown): Gold {
+  const out: Gold = {};
+  for (const f of q.fields) {
+    if (f === "location") Object.assign(out, isObj(d) ? goldOf("locate", d, q.unit) : {});
+    else if (f === "order") Object.assign(out, goldOf("scene_order", isObj(d) ? d : { order: d }, q.unit));
+    else {
+      // A bare string is the speaker, the line or the answer; never the listener.
+      const v = !isObj(d) ? (f === "listener" ? undefined : d) : f === "speaker" || f === "listener" ? d[f] : (d[f] ?? d.answer);
+      if (typeof v === "string") out[f] = v;
+    }
+  }
+  return out;
+}
+
 /** The corpus records a question's evidence points at, inside its unit: `path` ends with the record's image, or `srt_index` is its order. */
 function linkByEvidence(evidence: unknown, unit: string, records: readonly CorpusRecord[]): string[] {
   const out = new Set<string>();

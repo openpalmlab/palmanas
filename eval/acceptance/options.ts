@@ -45,7 +45,7 @@ const VALUED = new Set(["config", "base-url", "model", "verifier-model", "key-en
 /** The repository this harness lives in: results must stay outside it. */
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-const num = (v: string, name: string, lo: number, hi: number, int = false): number => {
+export const num = (v: string, name: string, lo: number, hi: number, int = false): number => {
   const n = Number(v);
   if (v.trim() === "" || !Number.isFinite(n) || n < lo || n > hi || (int && !Number.isSafeInteger(n))) throw new OptionsError(`--${name} must be ${int ? "an integer" : "a number"} in ${lo}..${hi}`);
   return n;
