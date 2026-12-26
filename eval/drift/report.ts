@@ -41,8 +41,8 @@ export function describeInputs(data: Data) {
     stabilities: tally(main, (q) => q.stability),
     /** The answer lacks a field its kind needs: never asked. */
     unscorable: tally(data.questions.filter((q) => q.fields.length === 0), (q) => q.kind),
-    /** Wrong answers listed with the questions, and those no scored field can be read from: they are never counted as repeated. */
-    known_errors: { listed: data.questions.reduce((n, q) => n + q.drifted.length, 0), unreadable: data.questions.reduce((n, q) => n + q.drifted.filter((x) => Object.keys(knownWrong(q, x)).length === 0).length, 0) },
+    /** Wrong answers listed with the questions, and those that hold no readable wrong value of a scored field: they are never counted as repeated. */
+    known_errors: { listed: data.questions.reduce((n, q) => n + q.drifted.length, 0), unreadable: data.questions.reduce((n, q) => n + q.drifted.filter((x) => Object.keys(knownWrong(q, x, data.known)).length === 0).length, 0) },
     /** No `gold` and no evidence match: not in the recall measurement. */
     unlinked: tally(data.questions.filter((q) => q.links.length === 0), (q) => q.kind),
   };
@@ -54,5 +54,5 @@ export const table = (head: string[], rows: (string | number)[][]): string[] => 
 
 export function inputLines(data: Data): string[] {
   const d = describeInputs(data);
-  return [`Inputs: ${d.corpus_records} corpus records in ${d.units} units; ${d.questions} questions (${counts(d.stabilities)}) and ${d.regression} regression questions. By kind: ${counts(d.kinds)}. Not scorable: ${counts(d.unscorable)}. Without a link to a corpus record: ${counts(d.unlinked)}. Known wrong answers: ${d.known_errors.listed} listed, ${d.known_errors.unreadable} of them not readable and never counted as repeated.`, ""];
+  return [`Inputs: ${d.corpus_records} corpus records in ${d.units} units; ${d.questions} questions (${counts(d.stabilities)}) and ${d.regression} regression questions. By kind: ${counts(d.kinds)}. Not scorable: ${counts(d.unscorable)}. Without a link to a corpus record: ${counts(d.unlinked)}. Known wrong answers: ${d.known_errors.listed} listed, ${d.known_errors.unreadable} of them not readable as a wrong value of a scored field and never counted as repeated.`, ""];
 }

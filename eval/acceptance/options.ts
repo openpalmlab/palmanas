@@ -93,14 +93,14 @@ export function parseOptions(argv: readonly string[], readJson: (path: string) =
       if (v === undefined) throw new OptionsError(`--${name} needs a value`);
       if (m.has(name)) throw new OptionsError(`--${name} given more than once`);
       m.set(name, v);
-    } else throw new OptionsError(`unknown argument ${JSON.stringify(a.slice(0, 40))}`);
+    } else throw new OptionsError("unknown argument (not shown: it may be a key)");
   }
   const file = m.get("config");
   if (file !== undefined) {
     const cfg = readJson(file);
     if (cfg === null || typeof cfg !== "object" || Array.isArray(cfg)) throw new OptionsError("--config must hold a JSON object");
     for (const [k, v] of Object.entries(cfg)) {
-      if (k === "config" || !(VALUED.has(k) || BOOLEAN.has(k))) throw new OptionsError(`unknown config key ${JSON.stringify(k.slice(0, 40))}`);
+      if (k === "config" || !(VALUED.has(k) || BOOLEAN.has(k))) throw new OptionsError("unknown config key (not shown: it may be a key)");
       if (BOOLEAN.has(k) ? typeof v !== "boolean" : typeof v !== "string" && typeof v !== "number") throw new OptionsError(`config key ${k} has the wrong type`);
       if (!m.has(k) && v !== false) m.set(k, String(v));
     }

@@ -56,8 +56,8 @@ function judge(d: { reference: unknown; answer: unknown }): { label: string } {
   return { label: [...r].filter((w) => a.has(w)).length * 2 >= r.size ? "correct" : "drifted" };
 }
 
-/** `status` makes one role answer with that HTTP status; `replies` replaces its answer. */
-export function fakeEndpoint(o: { status?: Partial<Record<FakeRequest["role"], number>>; reply?: Partial<Record<FakeRequest["role"], string>> } = {}): { fetch: typeof fetch; requests: FakeRequest[] } {
+/** Per role: `status` makes it answer with that HTTP status, `reply` replaces its answer, `usage` replaces the usage it reports (null: none). */
+export function fakeEndpoint(o: { status?: Partial<Record<FakeRequest["role"], number>>; reply?: Partial<Record<FakeRequest["role"], string>>; usage?: Partial<Record<FakeRequest["role"], { prompt_tokens: number; completion_tokens: number } | null>> } = {}): { fetch: typeof fetch; requests: FakeRequest[] } {
   const requests: FakeRequest[] = [];
   const f = (async (_url: string, init?: RequestInit) => {
     const body = String(init?.body);
@@ -69,7 +69,8 @@ export function fakeEndpoint(o: { status?: Partial<Record<FakeRequest["role"], n
     if (status !== undefined) return new Response("{}", { status });
     const out = role === "dream" ? dream(data.records as Rec[], data.seeds as SeedView[]) : role === "answerer" ? answer(data as never) : judge(data as never);
     const content = o.reply?.[role] ?? JSON.stringify(out);
-    return new Response(JSON.stringify({ choices: [{ message: { content }, finish_reason: "stop" }], usage: { prompt_tokens: Math.ceil(Buffer.byteLength(body) / 4), completion_tokens: Math.ceil(Buffer.byteLength(content) / 4) } }), { status: 200 });
+    const usage = o.usage?.[role] === undefined ? { prompt_tokens: Math.ceil(Buffer.byteLength(body) / 4), completion_tokens: Math.ceil(Buffer.byteLength(content) / 4) } : o.usage[role];
+    return new Response(JSON.stringify({ choices: [{ message: { content }, finish_reason: "stop" }], ...(usage === null ? {} : { usage }) }), { status: 200 });
   }) as typeof fetch;
   return { fetch: f, requests };
 }

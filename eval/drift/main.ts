@@ -1,6 +1,7 @@
 // Entry of the drift eval (run by ./run.mjs). `run` reads one environment variable, the one --key-env names. Exit
 // codes as in the acceptance harness: 0 finished, 1 the inputs have problems, nothing was scored or a report needed
-// redacting, 2 usage, 3 the cap stopped the run, 4 the run failed (what was finished is still written).
+// redacting, 2 usage, 3 the cap stopped the run, 4 the run failed (what was finished is still written), 5 finished
+// but incomplete: calls failed or outputs could not be used.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { replayLog } from "../../src/alaya/index.js";
@@ -18,7 +19,7 @@ import { OptionsError, parseDrift } from "./options.js";
 import type { DriftOptions } from "./options.js";
 import { measureRecall, NS, observe, recallSummary } from "./recall.js";
 import { cleanJson, describeInputs, redactor } from "./report.js";
-import { buildResults, missingLine, runSummary } from "./run-report.js";
+import { buildResults, missingLine, runSummary, usageLines } from "./run-report.js";
 
 export async function main(argv: readonly string[], deps: Deps): Promise<number> {
   const say = (s: string) => deps.err(`drift: ${s}\n`);
@@ -45,7 +46,7 @@ export async function main(argv: readonly string[], deps: Deps): Promise<number>
   }
   if (o.command === "validate") {
     const ids = (f: (q: Question) => boolean) => data.questions.filter(f).map((q) => q.id);
-    deps.out(`${JSON.stringify({ ...describeInputs(data), ignored_question_fields: ignored, unscorable_ids: ids((q) => q.fields.length === 0), unlinked_ids: ids((q) => q.links.length === 0), unreadable_known_error_ids: ids((q) => q.drifted.some((d) => Object.keys(knownWrong(q, d)).length === 0)) }, null, 1)}\n`);
+    deps.out(`${JSON.stringify({ ...describeInputs(data), ignored_question_fields: ignored, unscorable_ids: ids((q) => q.fields.length === 0), unlinked_ids: ids((q) => q.links.length === 0), unreadable_known_error_ids: ids((q) => q.drifted.some((d) => Object.keys(knownWrong(q, d, data.known)).length === 0)) }, null, 1)}\n`);
     return 0;
   }
 
@@ -90,7 +91,7 @@ export async function main(argv: readonly string[], deps: Deps): Promise<number>
   }
   say(`${s.dryRun ? "DRY RUN, fake endpoint, nothing is sent" : `PAID calls to ${new URL(s.baseUrl).origin}`}; cap $${s.maxUsd}; rounds ${o.rounds.join(", ")}; results in ${outDir}`);
   const client = new Client(o, s.dryRun ? fakeEndpoint().fetch : (deps.fetch ?? fetch), work);
-  const out: RunOutput = { rows: [], states: [], arms: [] };
+  const out: RunOutput = { rows: [], states: [], arms: [], failed_batches: 0 };
   let failed: string | null = null;
   try {
     await runAll(client, data, work, out, say);
@@ -99,12 +100,13 @@ export async function main(argv: readonly string[], deps: Deps): Promise<number>
     failed = e instanceof EndpointDown ? "the endpoint gave no usable answer" : `the run failed (${e instanceof Error ? e.name : "error"})`;
     say(`${failed}; writing the results so far, go on with --resume`);
   }
-  const incomplete = out.arms.some((a) => a.answered < a.questions);
-  const status = failed ?? (client.budget.stopped !== null ? "stopped by the cap" : incomplete ? "finished, with calls that failed (--resume asks those again)" : "finished");
+  const unanswered = out.arms.some((a) => a.answered < a.questions);
+  const unusable = out.failed_batches > 0 || out.rows.some((r) => r.label === "failed" || r.label === "unjudged");
+  const status = failed ?? (client.budget.stopped !== null ? "stopped by the cap" : unanswered ? "finished, with calls that failed (--resume asks those again)" : unusable ? "finished, with outputs that could not be used" : "finished");
   const results = buildResults(o, data, client.budget, out, status, code, started, now());
   const clean = write(results, runSummary(results, data), [...data.texts, ...client.answers(), key]);
   const short = missingLine(results);
-  if (short !== null) deps.out(`${short}\n`);
+  for (const line of [short, ...usageLines(results)]) if (line !== null) deps.out(`${line}\n`);
   deps.out(`spent $${client.budget.spent.toFixed(4)} of $${s.maxUsd}\n`);
-  return failed !== null ? 4 : client.budget.stopped !== null ? 3 : !clean || out.rows.length === 0 ? 1 : 0;
+  return failed !== null ? 4 : client.budget.stopped !== null ? 3 : !clean || out.rows.length === 0 ? 1 : unanswered || unusable ? 5 : 0;
 }

@@ -9,6 +9,7 @@ import { Budget } from "../acceptance/budget.js";
 import type { CallEntry, Role } from "../acceptance/budget.js";
 import { sha256Hex } from "../../src/jcs.js";
 import { failureOf } from "../../src/dream/backends/index.js";
+import type { DreamCallUsage } from "../../src/dream/backends/index.js";
 import { endpoint, postOnce, readKey } from "../../src/dream/backends/http.js";
 import { openaiAdapter } from "../../src/dream/backends/openai.js";
 import { framed, newBoundary } from "../../src/dream/backends/prompt.js";
@@ -86,6 +87,15 @@ export class Client {
     return this.budget.meter(role, { inputPerMTok: price.priceIn, outputPerMTok: price.priceOut }, inner, effort === undefined ? {} : { reasoning_effort: effort });
   }
 
+  /**
+   * Settle call `n` with the usage its answer reported. A request always has input, and an answer output: a usage
+   * with 0 of either is not believed, and the call stays at its worst case like one without usage. Otherwise an
+   * endpoint that reports nothing would leave the spend at 0 and the cap without effect.
+   */
+  settle(n: number, usage: DreamCallUsage | undefined): void {
+    this.budget.settle(n, usage !== undefined && usage.input_tokens > 0 && usage.output_tokens > 0 ? [usage] : []);
+  }
+
   /** Write the current state of call `n` to the ledger. */
   record(n: number): void {
     appendLine(join(this.work, "calls.jsonl"), { n, ...this.budget.calls[n] });
@@ -116,7 +126,7 @@ export class Client {
         fetch: this.meter(role, m, (i) => (n = i)),
       });
       const { result, usage } = await postOnce(ep, readKey(o.keyEnv), system, framed(frame, json, newBoundary()));
-      this.budget.settle(n, [usage]);
+      this.settle(n, usage);
       const step = result.outcome === "ok" ? parseObject(result.text) : { ok: false as const, reason: result.outcome };
       this.steps.set(key, step);
       appendLine(join(this.work, "steps.jsonl"), { key, step });

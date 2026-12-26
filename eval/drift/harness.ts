@@ -2,22 +2,24 @@
 // questions recalled with `observed` off, also and only from the same state.
 // `recall` (not TracedRecall) is used throughout: it writes nothing, so no arm can change what another one reads.
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { replayLog, toReplayRecord } from "../../src/alaya/index.js";
 import type { Alaya } from "../../src/alaya/index.js";
-import { DreamError, runDream } from "../../src/dream/index.js";
+import { DreamError, runDream, SYSTEM_PROMPT } from "../../src/dream/index.js";
 import { failureOf, OpenAICompatDreamBackend, PROMPT_VERSION } from "../../src/dream/backends/index.js";
 import { recall } from "../../src/index.js";
-import { logDigest, LogWriter, readLog } from "../../src/log/index.js";
-import { settled } from "../acceptance/budget.js";
+import { sha256Hex } from "../../src/jcs.js";
+import { breakLock, logDigest, LogWriter, nsDir, readLog } from "../../src/log/index.js";
+import type { LockInfo } from "../../src/log/index.js";
 import { idFor } from "../acceptance/options.js";
 import { knownWrong, observations } from "./data.js";
 import type { Data, Question } from "./data.js";
-import { appendLine, EndpointDown, readLines } from "./model.js";
+import { ANSWER_SYSTEM, appendLine, EndpointDown, JUDGE_SYSTEM, readLines } from "./model.js";
 import type { Client, Step } from "./model.js";
 import type { DriftOptions } from "./options.js";
 import { CONTEXT, NS, observe, RECALL } from "./recall.js";
-import { given, isSwapped, normalize, scoreField, stated } from "./score.js";
+import { given, isSwapped, isWrong, normalize, scoreField, stated } from "./score.js";
 import type { Field, Gold, Label, Row } from "./score.js";
 
 export const ARMS = ["off", "also", "only"] as const;
@@ -94,7 +96,15 @@ async function dreamRound(client: Client, data: Data, work: string, round: numbe
         const refs = new Set(w.log().slice(range.from_seq, range.to_seq + 1).map((e) => toReplayRecord(e).ref));
         const baseSeeds = alaya.seeds().filter((x) => x.state === "active" && x.edges.some((e) => refs.has(e.ref))).map((x) => x.id);
         try {
-          const report = await runDream(w, { model: d.model, propose: (input) => settled(client.budget, d.usage, () => d.propose(input)) }, { range, baseSeeds });
+          const propose = async (input: Parameters<typeof d.propose>[0]): Promise<unknown> => {
+            const [n, before] = [client.budget.calls.length, d.usage.length];
+            try {
+              return await d.propose(input);
+            } finally {
+              client.settle(n, d.usage[before]);
+            }
+          };
+          const report = await runDream(w, { model: d.model, propose }, { range, baseSeeds });
           for (const r of report.rounds) {
             done.applied += r.applied.length;
             done.dropped += r.dropped.length;
@@ -188,7 +198,7 @@ async function answerOne(client: Client, data: Data, alaya: Alaya, q: Question, 
       if (j.ok && LABELS.has(j.value.label)) row.label = j.value.label as Label;
     }
     if (swapped && (field === "speaker" || field === "listener")) row.swapped = true;
-    if (q.drifted.some((d) => repeats(field, knownWrong(q, d), step.value, data))) row.known_error = true;
+    if (isWrong(row) && q.drifted.some((d) => repeats(field, knownWrong(q, d, data.known), step.value, data))) row.known_error = true;
     rows.push(row);
   }
   return rows;
@@ -215,6 +225,8 @@ export interface RunOutput {
   rows: Row[];
   states: RoundState[];
   arms: ArmState[];
+  /** Dream batches of all rounds so far, those not selected included, whose output could not be used. */
+  failed_batches: number;
 }
 
 /** The whole paid run; fills `out` as it goes, so a stop or a failure leaves what was finished. */
@@ -226,6 +238,7 @@ export async function runAll(client: Client, data: Data, work: string, out: RunO
   for (let round = 0; round <= (o.rounds.at(-1) as number); round++) {
     const saved = existsSync(join(work, "states", `r${round}`));
     if (round > 0 && !saved && !(await dreamRound(client, data, work, round))) return;
+    out.failed_batches = readLines<Batch>(join(work, "dream.jsonl")).filter((b) => b.status === "failed").length;
     const dir = keepState(work, round);
     if (!o.rounds.includes(round)) continue;
     const alaya = replayLog(readLog(dir, NS));
@@ -251,18 +264,74 @@ export async function runAll(client: Client, data: Data, work: string, out: RunO
   }
 }
 
+/**
+ * Everything that changes a request, its price or what is compared, by the flag that sets it. A resume needs all of it
+ * unchanged: otherwise finished work is silently paid for again, or arms and rounds of one report were made under
+ * different conditions. Not here: the cap, --timeout-ms, --concurrency and --key-env.
+ */
+function settingsOf(o: DriftOptions, data: Data): Record<string, unknown> {
+  const s = o.shared as NonNullable<DriftOptions["shared"]>;
+  const url = new URL(s.baseUrl);
+  return {
+    "the input files": data.digest,
+    "--dry-run": s.dryRun,
+    // Without what does not belong in a base URL, such as credentials: this is written to a file.
+    "--base-url": url.origin + url.pathname,
+    "--model": s.model,
+    "--price-in": s.priceIn,
+    "--price-out": s.priceOut,
+    "--max-tokens": s.maxTokens,
+    "--max-completion-tokens": s.maxCompletionTokens,
+    "--reasoning-effort": s.reasoningEffort ?? null,
+    "--answer-model": o.answerer.model,
+    "--answer-price-in": o.answerer.priceIn,
+    "--answer-price-out": o.answerer.priceOut,
+    "--answer-max-tokens": o.answerMaxTokens,
+    "--judge-model": o.judge.model,
+    "--judge-price-in": o.judge.priceIn,
+    "--judge-price-out": o.judge.priceOut,
+    "--rounds": o.rounds.join(","),
+    "--k": o.k,
+    "--batch-bytes": o.batchBytes,
+    "--seed": o.seed,
+    "the prompts (another version of this tool)": sha256Hex(JSON.stringify([SYSTEM_PROMPT, ANSWER_SYSTEM, JUDGE_SYSTEM, ASK])),
+  };
+}
+
+/**
+ * Refuse to go on from a run whose log may still be written: its lock names a live process of this machine, or one
+ * that cannot be looked up from here. A process killed during a dream leaves its lock behind; that one is no obstacle.
+ */
+function refuseLiveLock(log: string): void {
+  const path = join(nsDir(log, NS), "LOCK");
+  if (!existsSync(path)) return;
+  let who = "an unknown process";
+  try {
+    const { pid, host } = JSON.parse(readFileSync(path, "utf8")) as LockInfo;
+    who = `process ${pid} on ${host === hostname() ? "this machine" : "another machine"}`;
+    if (host === hostname() && Number.isSafeInteger(pid) && pid > 0) process.kill(pid, 0);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ESRCH") return;
+  }
+  throw new Error(`--resume: the earlier run is locked by ${who} and may still be going. If it is over, delete ${path} and resume again`);
+}
+
 /** Start or go on with the work directory `out`/work; throws a plain Error when the earlier run had other inputs or settings. */
 export function openWork(o: DriftOptions, data: Data): string {
   const work = join(o.out as string, "work");
-  const s = o.shared as NonNullable<DriftOptions["shared"]>;
-  const settings = JSON.stringify({ inputs: data.digest, batch_bytes: o.batchBytes, k: o.k, model: s.model, max_tokens: s.maxTokens, answer_model: o.answerer.model, judge_model: o.judge.model, dry_run: s.dryRun });
+  const settings = settingsOf(o, data);
   if (o.resume !== undefined) {
     const before = join(o.resume, "work");
     if (!existsSync(join(before, "settings.json"))) throw new Error("--resume is not the results directory of an earlier run");
-    if (readFileSync(join(before, "settings.json"), "utf8") !== settings) throw new Error("--resume: the earlier run had other inputs, models, --k, --batch-bytes or --max-tokens");
+    const earlier = JSON.parse(readFileSync(join(before, "settings.json"), "utf8")) as Record<string, unknown>;
+    const changed = Object.keys(settings).filter((k) => earlier[k] !== settings[k]);
+    if (changed.length > 0) throw new Error(`--resume: the earlier run had other settings: ${changed.join(", ")}. Nothing was sent; use the same ones, or start a new run without --resume, which pays for everything again`);
+    refuseLiveLock(join(before, "log"));
     cpSync(before, work, { recursive: true });
+    // The copy is this run's own: a lock in it was the dead process's.
+    if (existsSync(join(work, "log"))) breakLock(join(work, "log"), NS);
   }
   mkdirSync(work, { recursive: true });
-  writeFileSync(join(work, "settings.json"), settings);
+  writeFileSync(join(work, "settings.json"), JSON.stringify(settings));
   return work;
 }

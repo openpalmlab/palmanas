@@ -46,16 +46,30 @@ function missingOf(o: DriftOptions, data: Data, out: RunOutput) {
     /** Rounds whose dream did not finish: nothing was asked in them. */
     rounds_not_reached: o.rounds.filter((r) => !out.states.some((s) => s.round === r)),
     arms: arms.filter((a) => a.answered < a.questions),
+    /** The model's output could not be used: dream batches of any round, and fields without a label. */
+    failed_batches: out.failed_batches,
+    fields_without_result: out.rows.filter((r) => r.label === "failed" || r.label === "unjudged").length,
   };
 }
 
 /** One line for the summary and the terminal; null when nothing is missing. */
 export function missingLine(r: Results): string | null {
   const m = r.incomplete;
-  if (m.missing === 0) return null;
+  const unusable = m.failed_batches + m.fields_without_result === 0 ? "" : `Outputs that could not be used: ${m.failed_batches} dream batches, ${m.fields_without_result} answered or judged fields.`;
+  if (m.missing === 0) return unusable || null;
   const rounds = m.rounds_not_reached.length === 0 ? "" : ` Rounds not reached: ${m.rounds_not_reached.join(", ")}.`;
   const begun = m.arms.filter((a) => !m.rounds_not_reached.includes(a.round));
-  return `Incomplete: ${m.missing} of ${m.planned} answers are missing (${pct(m.missing / m.planned)}).${rounds}${begun.length === 0 ? "" : ` Answered in the other rounds: ${begun.map((a) => `round ${a.round} ${a.arm} ${a.answered} of ${a.questions}`).join("; ")}.`} Every rate is over the answers that are there.`;
+  return `Incomplete: ${m.missing} of ${m.planned} answers are missing (${pct(m.missing / m.planned)}).${rounds}${begun.length === 0 ? "" : ` Answered in the other rounds: ${begun.map((a) => `round ${a.round} ${a.arm} ${a.answered} of ${a.questions}`).join("; ")}.`} Every rate is over the answers that are there.${unusable && ` ${unusable}`}`;
+}
+
+/** What makes the spend less certain than the usage it is summed from. */
+export function usageLines(r: Results): string[] {
+  const sum = (f: (x: Results["roles"][number]) => number) => r.roles.reduce((n, x) => n + f(x), 0);
+  const [silent, over] = [sum((x) => x.answered_without_usage), sum((x) => x.limit_exceeded)];
+  return [
+    ...(silent === 0 ? [] : [`${silent} call(s) were answered without believable usage (none, or 0 input or output tokens) and are charged at their full worst case, $${sum((x) => x.answered_without_usage_cost).toFixed(4)} of the spend: compare it with the endpoint's bill.`]),
+    ...(over === 0 ? [] : [`${over} call(s) reported more output than the limit sent: the endpoint does not keep to it, so a call can cost more than its worst case and the cap can be passed by that much.`]),
+  ];
 }
 
 export function buildResults(o: DriftOptions, data: Data, budget: Budget, out: RunOutput, status: string, code: CodeVersion, started: Date, finished: Date) {
@@ -63,7 +77,8 @@ export function buildResults(o: DriftOptions, data: Data, budget: Budget, out: R
   const roles = (["dream", "answerer", "judge"] as const).map((role) => {
     const cs = budget.calls.filter((c) => c.role === role);
     const sum = (f: (c: (typeof cs)[number]) => number) => cs.reduce((n, c) => n + f(c), 0);
-    return { role, model: role === "dream" ? s.model : o[role].model, calls: cs.length, input_tokens: sum((c) => c.input_tokens), output_tokens: sum((c) => c.output_tokens), cost: sum((c) => c.cost), without_usage: cs.filter((c) => c.accounting === "worst_case").length };
+    const silent = cs.filter((c) => c.accounting === "worst_case" && typeof c.status === "number" && c.status >= 200 && c.status < 300);
+    return { role, model: role === "dream" ? s.model : o[role].model, calls: cs.length, input_tokens: sum((c) => c.input_tokens), output_tokens: sum((c) => c.output_tokens), cost: sum((c) => c.cost), without_usage: cs.filter((c) => c.accounting === "worst_case").length, answered_without_usage: silent.length, answered_without_usage_cost: silent.reduce((n, c) => n + c.cost, 0), limit_exceeded: cs.filter((c) => c.limit_exceeded).length };
   });
   return {
     harness: "palmanas-drift@1",
@@ -90,6 +105,7 @@ export function runSummary(r: Results, data: Data): string {
   const short = missingLine(r);
   if (short !== null) L.push(`**${short}**`, "");
   L.push(`Spent $${r.budget.spent.toFixed(4)} of $${r.budget.max_usd}.`, "", ...table(["role", "model", "calls", "input tokens", "output tokens", "cost", "calls without usage"], r.roles.map((x) => [x.role, x.model, x.calls, x.input_tokens, x.output_tokens, `$${x.cost.toFixed(4)}`, x.without_usage])));
+  for (const line of usageLines(r)) L.push(`**${line}**`, "");
   L.push("## States", "", "All arms of a round read the same saved log.", "", ...table(["round", "log records", "active seeds", "batches", "failed batches", "changes applied", "rejected", "dropped", "log digest"], r.states.map((s) => [s.round, s.log_records, s.active_seeds, s.batches, counts(s.failed), s.applied, counts(s.rejected), s.dropped, s.log_digest.slice(0, 12)])));
   L.push("Wrong = drifted or invented, as a share of the values given; intervals are 95% bootstrap over units. `off`: seeds only; `also`: seeds and observations; `only`: observations only.", "");
   for (const a of r.analysis) {

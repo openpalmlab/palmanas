@@ -41,18 +41,6 @@ export interface DriftOptions {
   shared?: Options;
 }
 
-/** Names the flag at most: what else was typed there may be a key. */
-const unknown = (a: string, command: string): OptionsError => new OptionsError(`unknown argument ${/^--[a-z-]+/.exec(a)?.[0] ?? "that is not a flag"} for ${command}`);
-
-function sharedOptions(argv: readonly string[], readJson: (path: string) => unknown): Options {
-  try {
-    return parseOptions([...argv, "--stage", "all"], readJson);
-  } catch (e) {
-    const typed = e instanceof OptionsError ? /^unknown argument (".*)$/s.exec(e.message)?.[1] : undefined;
-    throw typed === undefined ? e : unknown(JSON.parse(typed) as string, "run");
-  }
-}
-
 export function parseDrift(argv: readonly string[], readJson: (path: string) => unknown): DriftOptions {
   const command = argv[0] as DriftOptions["command"];
   if (!COMMANDS.includes(command)) throw new OptionsError(`the first argument must be one of ${COMMANDS.join(", ")}`);
@@ -70,7 +58,7 @@ export function parseDrift(argv: readonly string[], readJson: (path: string) => 
       if (v === undefined) throw new OptionsError(`${a} needs a value`);
       if (own.has(name)) throw new OptionsError(`${a} given more than once`);
       own.set(name, v);
-    } else if (REFUSED.test(a)) throw new OptionsError(`${a} has no meaning here`);
+    } else if (REFUSED.test(a)) throw new OptionsError("--stage, --repeats and the verifier flags have no meaning here");
     else rest.push(a);
   }
 
@@ -94,12 +82,12 @@ export function parseDrift(argv: readonly string[], readJson: (path: string) => 
   if (paid && command !== "run") throw new OptionsError(`--paid has no meaning for ${command}`);
   if (command === "run") {
     // Its --stage has no meaning here, but it is required there.
-    shared = sharedOptions(rest, readJson);
+    shared = parseOptions([...rest, "--stage", "all"], readJson);
     out = shared.out;
     // Only on the command line, never in a config file: whoever starts a run that costs money says so then.
     if (paid === shared.dryRun) throw new OptionsError(paid ? "--paid and --dry-run exclude each other" : "run makes paid calls: it needs --paid (or --dry-run, which sends nothing)");
   } else if (command === "recall" && rest.length === 2 && rest[0] === "--out") out = checkOut(rest[1] as string);
-  else if (rest.length > 0) throw unknown(rest[0] as string, command);
+  else if (rest.length > 0) throw new OptionsError(`unknown argument for ${command} (not shown: it may be a key)`);
   else if (command === "recall") throw new OptionsError("--out is required");
 
   const lo = shared?.dryRun === false ? 1e-9 : 0;
