@@ -32,7 +32,7 @@ All files are UTF-8; the first three are JSONL.
 | `order` | integer, unique within the unit. For subtitles, the subtitle index |
 | `occurred_at` or `sequence` | exactly one. A `YYYY-MM-DDTHH:MM:SS.sssZ` time, or an integer n that stands for n minutes after 2000-01-01 |
 | `text` | the words, or what the shot shows |
-| `speaker`, `listener`, `place` | optional |
+| `speaker`, `listener`, `place` | optional; like `unit` and `image`, at most 1024 characters |
 | `image` | optional reference such as `p02_t01`, kept as text only. An absolute path is refused, since the text is stored and may later be sent to a model |
 
 The observation is `[unit 1 | order 2 | image p01_t02 | place pottery yard] Osk -> Wren: "..."`, on the `file` channel (a transcript is not something the user said, so it must not become a belief about the user), with one session per unit.
@@ -49,7 +49,9 @@ The observation is `[unit 1 | order 2 | image p01_t02 | place pottery yard] Osk 
 | `speech_nature` | `nature` or `answer` | `nature` |
 | `plot`, `line_scene` | `answer` or `scene` | `answer` |
 
-**Link to the corpus.** `gold`, a list of corpus ids, says which records hold the answer. Without it, a record is linked when it is in the question's `unit` and the question's `evidence` (an object or a list) points at it: `path` ends with the record's `image`, or `srt_index` (a number or a list) is its `order`. A question with neither is counted and left out of the recall measurement; nothing is guessed.
+**Page references** (`img`, `page`, and the page an answer gives) are read by one rule: a bare number (`12`, `012.jpg`), or the number marked by `img`, `image`, `page`, `pg`, `p` or 页 (`img_045.jpg`, `page_0123`, `123 img_045 tile 01`), with an optional tile after it (`img_012_03`, `p02_t01`). Several numbers without a marker, two pages or a range are not guessed at: the question is not scorable. So is an order whose labels repeat.
+
+**Link to the corpus.** `gold`, a list of corpus ids, says which records hold the answer. Without it, a record is linked when it is in the question's `unit` and the question's `evidence` (an object or a list) points at it: `path` ends with the record's `image`, or `srt_index` (a whole number or a list of them) is its `order`. A question with neither is counted and left out of the recall measurement; nothing is guessed.
 
 **Regression set** (`--regression`): the same format plus `drifted_answer`, a list. It was chosen because it once went wrong, so it is always reported on its own.
 
@@ -57,7 +59,7 @@ The observation is `[unit 1 | order 2 | image p01_t02 | place pottery yard] Osk 
 
 ## Scoring
 
-Each field of an answer gets one label. *Normalized* means NFKC (full and half width become one), lower case, without punctuation, symbols and white space. Traditional and simplified characters are not merged.
+Each field of an answer gets one label. *Normalized* means NFKC (full and half width become one), lower case, without punctuation, symbols and white space, except between two digits (1.5 is not 15). Traditional and simplified characters are not merged.
 
 | label | |
 | --- | --- |
@@ -66,10 +68,10 @@ Each field of an answer gets one label. *Normalized* means NFKC (full and half w
 | `missing` | no value, or "unknown" and the like |
 | `invented` | a value the source does not have at all |
 
-- "Maybe X", "X?" and "可能是 X" give the value X.
+- "Maybe X", "X?" and "可能是 X" give the value X, unless the value as it stands is already right. Quoted lines are compared as they are: there a hedge is one of the words.
 - **Speaker, listener**: the same person id. A name nobody has goes to the judge, because it may describe an unnamed person fairly. Speaker and listener exchanged are both `drifted` and also counted as `swapped`.
-- **Location**: chapter and page both exact. The right chapter one page off is `drifted` and also counted as `near`. A wrong chapter is `drifted` whatever the page; a missing half is `missing`.
-- **Order**: the full order exact, plus Kendall's tau over the items both orders hold. An item the question does not have is `invented`; items left out with none out of place is `missing`.
+- **Location**: chapter and page both exact. Chapters compare as words and numbers with their separators (1-11 is neither 11-1 nor 111; "7" is "chapter 007"); the page is read as described under Inputs, and one that cannot be read is `missing`. The right chapter one page off is `drifted` and also counted as `near`. A wrong chapter is `drifted` whatever the page; a missing half is `missing`.
+- **Order**: the full order exact, plus Kendall's tau over the items both orders hold. An item the question does not have is `invented`; an item named twice makes the order `drifted`; items left out with none out of place is `missing`.
 - **Quoted line**: identical once normalized is `correct`. A character error rate up to 0.15 goes to the judge. Above it the line is `drifted` when it is within 0.5 of the right line or 0.3 of any corpus line, else `invented`.
 - **Speech nature**: exact, from a closed list.
 - **Plot and scene**: identical once normalized is `correct`; anything else goes to the judge.

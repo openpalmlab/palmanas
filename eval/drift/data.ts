@@ -2,9 +2,10 @@
 // runs; a problem names the record's id or line and the rule, never what the record says.
 import { readFileSync } from "node:fs";
 import { isTimestamp } from "../../src/conditions/parse.js";
+import { hasLoneSurrogate } from "../../src/conditions/text.js";
 import { sha256Hex } from "../../src/jcs.js";
 import type { ObservationPayload } from "../../src/log/index.js";
-import { given, normalize, orderOf, pageOf } from "./score.js";
+import { normalize, orderOf, pageOf, stated } from "./score.js";
 import type { Field, Gold, Known } from "./score.js";
 
 export const KINDS = ["quote_speaker", "audio_speaker", "locate", "plot", "beat_order", "line_scene", "scene_order", "quote_text", "speech_nature"] as const;
@@ -69,14 +70,19 @@ const CORPUS_KEYS = new Set(["id", "unit", "order", "occurred_at", "sequence", "
 /** `sequence` n is n minutes after this. */
 const EPOCH = Date.UTC(2000, 0, 1);
 const MAX_SEQUENCE = 10_000_000;
+/** Longest `unit`, `speaker`, `listener`, `place` and `image`; with the longest `text`, an observation still fits the log. */
+const MAX_FIELD = 1024;
 const ABSOLUTE = /^(?:[a-z]:|[\\/~]|[a-z]+:\/\/)/i;
+
+/** The log refuses such a string. */
+const BROKEN = "a text holds half of a surrogate pair (a character cut in two)";
 
 /** Every string inside a JSON value. */
 const strings = (v: unknown): string[] => (typeof v === "string" ? [v] : Array.isArray(v) ? v.flatMap(strings) : isObj(v) ? Object.values(v).flatMap(strings) : []);
 
 /** The scored fields of an answer object by kind, from its known keys; empty when what the kind needs is missing. */
 export function goldOf(kind: Kind, a: Obj, unit: string): Gold {
-  const s = (...keys: string[]) => keys.map((k) => a[k]).find((v): v is string => text(v) && given(v) !== null);
+  const s = (...keys: string[]) => keys.map((k) => a[k]).find((v): v is string => text(v) && stated(v) !== null);
   const one = (field: "speaker" | "line" | "nature" | "answer", v: string | undefined): Gold => (v === undefined ? {} : { [field]: v });
   switch (kind) {
     case "quote_speaker": {
@@ -87,15 +93,17 @@ export function goldOf(kind: Kind, a: Obj, unit: string): Gold {
       return one("speaker", s("speaker"));
     case "locate": {
       const page = pageOf(a.img ?? a.page);
-      return page === null ? {} : { location: { chapter: String(a.chapter ?? unit), page } };
+      const chapter = stated(a.chapter ?? unit);
+      return page === null || chapter === null ? {} : { location: { chapter, page } };
     }
     case "beat_order":
     case "scene_order": {
       const order = orderOf(a.order);
-      return order === null || order.length < 2 ? {} : { order };
+      return order === null || order.length < 2 || new Set(order).size < order.length ? {} : { order };
     }
     case "quote_text":
-      return one("line", s("line", "answer"));
+      // Any words can be a line, "I don't know" too.
+      return one("line", [a.line, a.answer].find(text));
     case "speech_nature":
       return one("nature", s("nature", "answer"));
     default:
@@ -109,7 +117,7 @@ function linkByEvidence(evidence: unknown, unit: string, records: readonly Corpu
   for (const e of Array.isArray(evidence) ? evidence : [evidence]) {
     if (!isObj(e)) continue;
     const paths = strings(e.path).map((p) => `/${p.replaceAll("\\", "/")}`);
-    const index = new Set((Array.isArray(e.srt_index) ? e.srt_index : [e.srt_index]).filter((x) => x !== undefined && x !== null).map(Number));
+    const index = new Set((Array.isArray(e.srt_index) ? (e.srt_index as unknown[]) : [e.srt_index]).flatMap((x) => (Number.isSafeInteger(x) || (typeof x === "string" && /^\d+$/.test(x)) ? [Number(x)] : [])));
     for (const r of records) if (r.unit === unit && (paths.some((p) => r.image !== undefined && p.endsWith(`/${r.image}`)) || index.has(r.order))) out.add(r.id);
   }
   return [...out];
@@ -158,6 +166,8 @@ export function loadData(paths: Paths, now: Date = new Date()): { data: Data | n
     places.add(`${String(unit)} ${String(o.order)}`);
     if (typeof o.text !== "string" || o.text.trim() === "" || o.text.length > 8192) bad("text must be 1..8192 characters");
     for (const k of ["speaker", "listener", "place", "image"]) if (o[k] !== undefined && !text(o[k])) bad(`${k} must be text when given`);
+    for (const k of ["unit", "speaker", "listener", "place", "image"]) if (typeof o[k] === "string" && o[k].length > MAX_FIELD) bad(`${k} must be at most ${MAX_FIELD} characters`);
+    if (strings(o).some(hasLoneSurrogate)) bad(BROKEN);
     // It is stored and sent to the model as text, so it must not tell where the files are.
     if (typeof o.image === "string" && ABSOLUTE.test(o.image)) bad("image must be a relative reference, not an absolute path");
     const seq = o.sequence;
@@ -190,6 +200,7 @@ export function loadData(paths: Paths, now: Date = new Date()): { data: Data | n
       if (!isObj(o.answer)) bad("answer must be an object");
       if (o.gold !== undefined && !(Array.isArray(o.gold) && o.gold.every((g) => typeof g === "string" && byId.has(g)))) bad("gold must be a list of corpus ids");
       if (o.drifted_answer !== undefined && !Array.isArray(o.drifted_answer)) bad("drifted_answer must be a list");
+      if (strings([o.unit, o.prompt, o.answer, o.evidence, o.drifted_answer]).some(hasLoneSurrogate)) bad(BROKEN);
       if (problems.length > before) continue;
       const gold = goldOf(o.kind as Kind, o.answer as Obj, unit as string);
       const note = isObj(o.evidence) && text(o.evidence.note) ? { note: o.evidence.note } : {};
@@ -221,7 +232,7 @@ export function loadData(paths: Paths, now: Date = new Date()): { data: Data | n
     } catch {
       a = undefined;
     }
-    if (!isObj(a) || !Object.entries(a).every(([k, v]) => text(k) && text(v))) problems.push("aliases: must be a JSON object of name to person id");
+    if (!isObj(a) || !Object.entries(a).every(([k, v]) => text(k) && text(v) && !hasLoneSurrogate(k) && !hasLoneSurrogate(v))) problems.push("aliases: must be a JSON object of name to person id");
     else
       for (const [name, id] of Object.entries(a as Record<string, string>)) {
         // An id is itself a name of its person.

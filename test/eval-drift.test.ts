@@ -11,7 +11,7 @@ import { SAMPLE } from "../eval/drift/options.js";
 import { NS, recallAt } from "../eval/drift/recall.js";
 import type { Hit } from "../eval/drift/recall.js";
 import { cleanJson, redactor } from "../eval/drift/report.js";
-import { bootstrap, cer, isSwapped, kendall, paired, scoreField, summarize } from "../eval/drift/score.js";
+import { bootstrap, cer, isSwapped, kendall, normalize, pageOf, paired, sameChapter, scoreField, summarize } from "../eval/drift/score.js";
 import type { Field, Gold, Known, Row } from "../eval/drift/score.js";
 import { readLog } from "../src/log/index.js";
 
@@ -88,6 +88,43 @@ describe("inputs", () => {
   });
 });
 
+describe("inputs that must not be guessed at or crash later", () => {
+  it("srt_index links by whole numbers only: an empty one is not record 0", () => {
+    const corpus = [rec("zero", 0), rec("one", 1)];
+    const by = (srt_index: unknown) => loadData(files(corpus, [ask("q", { evidence: { srt_index } })])).data?.questions[0]?.links;
+    expect(["", " ", [], [""], [null], null, false, true, "x", 0.5, "1.0"].map(by)).toEqual(Array(11).fill([]));
+    expect([0, "0", [1], ["0", 1]].map(by)).toEqual([["zero"], ["zero"], ["one"], ["zero", "one"]]);
+  });
+
+  it("reports half characters and overlong fields by record id, without the text", async () => {
+    const long = "CANARY".repeat(200);
+    const half = "CANARY\ud83d";
+    const f = files(
+      [rec("a", 1, { place: long }), rec("b", 2, { text: half }), rec("c", 3, { speaker: half }), rec("d", 4, { image: long }), rec("e", 5, { unit: long }), rec("f", 6, { listener: long, unit: half })],
+      [ask("q1", { prompt: half }), ask("q2", { answer: { speaker: half } }), ask("q3")],
+      { [half]: "x" },
+    );
+    const r = await cli("validate", "--corpus", f.corpus, "--questions", f.questions, "--aliases", f.aliases as string);
+    expect(r.code).toBe(1);
+    for (const p of ["corpus a: place must be at most", "corpus b: a text holds half", "corpus c: a text holds half", "corpus d: image must be at most", "corpus e: unit must be at most", "corpus f: listener must be at most", "corpus f: a text holds half", "questions q1: a text holds half", "questions q2: a text holds half", "aliases: must be"]) expect(r.out).toContain(p);
+    expect(r.out + r.err).not.toContain("CANARY");
+  });
+
+  it("what validate accepts at the limits, recall can store", async () => {
+    const wide = (n: number) => "\u0001" + "\u6f22".repeat(n - 1);
+    const f = files([rec("a", 1, { unit: wide(1024), text: wide(8192), speaker: wide(1024), listener: wide(1024), place: wide(1024), image: wide(1024) })], [ask("q", { gold: ["a"], prompt: wide(8192) })]);
+    const r = await cli("recall", "--corpus", f.corpus, "--questions", f.questions, "--out", join(fresh(), "out"));
+    expect([r.code, r.err]).toEqual([0, ""]);
+  });
+
+  it("a page or an order that cannot be read is counted as not scorable, with its id", async () => {
+    const f = files([rec("a", 1)], [ask("bad", { kind: "locate", answer: { img: "012_034" } }), ask("good", { kind: "locate", answer: { img: "img_034" } }), ask("twice", { kind: "scene_order", answer: { order: ["A", "B", "a"] } })]);
+    const r = await cli("validate", "--corpus", f.corpus, "--questions", f.questions);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.out)).toMatchObject({ unscorable: { locate: 1, scene_order: 1 }, unscorable_ids: ["bad", "twice"] });
+  });
+});
+
 describe("commands", () => {
   it("validate prints counts and ids, never contents", async () => {
     const r = await cli("validate", "--sample");
@@ -152,6 +189,15 @@ describe("scoring rules, by hand", () => {
     expect(say("the girl with the red scarf")).toBe("judge");
   });
 
+  it("a name that begins with a hedge word is that name, hedged or not", () => {
+    const k: Known = { person: (n) => ({ 可能: "k", 大概哥: "d", wren: "w" })[normalize(n)], lines: [] };
+    const say = (g: string, v: string) => scoreField("speaker", { speaker: g }, { speaker: v }, k).label;
+    expect([say("可能", "可能"), say("大概哥", "大概哥"), say("大概哥", "可能是大概哥"), say("Wren", "可能"), say("Wren", "maybe")]).toEqual(["correct", "correct", "correct", "drifted", "missing"]);
+    expect(isSwapped({ speaker: "Wren", listener: "大概哥" }, { speaker: "大概哥", listener: "maybe Wren" }, k)).toBe(true);
+    // The same for a short answer that starts with one.
+    expect(label("answer", { answer: "应该道歉" }, { answer: "应该道歉。" })).toBe("correct");
+  });
+
   it("speaker and listener exchanged is a swap; one of them wrong is not", () => {
     const gold = { speaker: "Wren", listener: "Osk" };
     expect(isSwapped(gold, { speaker: "Osk", listener: "the potter" }, known)).toBe(true);
@@ -166,6 +212,24 @@ describe("scoring rules, by hand", () => {
     expect([at(7, null), at(null, 12)]).toEqual([{ label: "missing" }, { label: "missing" }]);
   });
 
+  it("chapters: numbers in order with their separators", () => {
+    const same = ([a, b]: [string, string]) => sameChapter(a, b) && sameChapter(b, a);
+    expect(([["1-11", "1-11"], ["1-11", "01 – 11"], ["chapter 1-11", "1-11"], ["7", "chapter 007"], ["第7话", "7"], ["8.5", "Ep. 8.5"], ["Prologue", "prologue"], ["Part 2 ch. 3", "part 2, ch 3"]] as [string, string][]).map(same)).toEqual(Array(8).fill(true));
+    expect(([["1-11", "11-1"], ["1-12", "11-2"], ["1.5", "15"], ["1-11", "111"], ["1-5", "1.5"], ["1 11", "111"], ["7", "7b"], ["Part 2 ch. 3", "part 23"], ["chapter 1-11", "11-1"], ["2", "Part 2 ch. 3"], ["Prologue", "Epilogue"]] as [string, string][]).map(same)).toEqual(Array(11).fill(false));
+    expect(scoreField("location", { location: { chapter: "1-11", page: 3 } }, { chapter: "11-1", page: 3 }, known)).toEqual({ label: "drifted" });
+    // The same collapse in a plain answer: another number is for the judge, not equal.
+    expect(label("answer", { answer: "1.5 days" }, { answer: "15 days" })).toBe("judge");
+  });
+
+  it("pages: a bare or a marked number, never the first of several", () => {
+    expect([45, "45", "045", "045.jpg", "img_045", "img_045.jpg", "IMG-045", "page_0045", "p45", "p. 45", "123 img_045 tile 01", "1-11 img_045 tile 01", "img_045_03", "p045_t03", "ch07_p45", "第45页", "第7话第45页"].map(pageOf)).toEqual(Array(17).fill(45));
+    expect(["045_03", "123 045 01", "7-45", "ch07", "ep45", "tile 01", "45.5", "p45.5", "p45-46", "p45, 46", "第45-46页", "img_045 img_046", "img_045_03_1", "img", "", 4.5, -1, null, ["img_045"]].map(pageOf)).toEqual(Array(19).fill(null));
+    const at = (img: string, page: unknown) => scoreField("location", goldOf("locate", { chapter: 123, img }, "1"), { chapter: 123, page }, known);
+    expect([at("123 img_045 tile 01", 45), at("ch07_p12", 12)]).toEqual([{ label: "correct" }, { label: "correct" }]);
+    expect([at("123 img_045 tile 01", 123), at("ch07_p12", "ch07_p99")]).toEqual([{ label: "drifted", near: false }, { label: "drifted", near: false }]);
+    expect([at("img_045", "maybe p45"), at("img_045", "123 045 01"), at("img_045", "unknown")]).toEqual([{ label: "correct" }, { label: "missing" }, { label: "missing" }]);
+  });
+
   it("order: exact match and Kendall's tau", () => {
     const got = (order: unknown) => scoreField("order", { order: ["b", "c", "a", "d"] }, { order }, known);
     expect(got(["B", "C", "A", "D"])).toEqual({ label: "correct", tau: 1 });
@@ -176,6 +240,8 @@ describe("scoring rules, by hand", () => {
     expect(got(["B", "A"])).toEqual({ label: "missing", tau: 1 });
     expect(got(["B", "C", "A", "D", "E"])).toEqual({ label: "invented", tau: 1 });
     expect(got(null)).toEqual({ label: "missing" });
+    // Every item in place, one of them named again at the end, next to itself, or instead of the missing one.
+    expect([got("B, C, A, D, B"), got(["B", "B", "C", "A", "D"]), got(["B", "C", "A", "A"])]).toEqual(Array(3).fill({ label: "drifted", tau: 1 }));
     expect(kendall(["a", "b", "c"], ["c"])).toBeUndefined();
   });
 
@@ -190,6 +256,19 @@ describe("scoring rules, by hand", () => {
     expect(got("open it")).toEqual({ label: "drifted", cer: 0.5 });
     expect(got("The bowl walks away").label).toBe("drifted");
     expect(got("A dragon ate the moon yesterday").label).toBe("invented");
+  });
+
+  it("quoted line: hedge words and \"I don't know\" are words of the line, on both sides", () => {
+    const got = (gold: string, line: unknown) => scoreField("line", { line: gold }, { line }, { ...known, lines: [] });
+    for (const l of ["可能是下雨了。", "也许吧。", "Perhaps.", "Maybe we should go home.", "Is it him, maybe?", "不知道。", "None."]) {
+      expect(got(l, l), l).toEqual({ label: "correct", cer: 0 });
+      expect(goldOf("quote_text", { line: l }, "1"), l).toEqual({ line: l });
+    }
+    // "theferryislatetoday", 19 letters, 5 added; "下雨了", 3, 3 added; "也许吧" 3, 2 left out.
+    expect(got("The ferry is late today.", "Maybe the ferry is late today.")).toEqual({ label: "drifted", cer: 5 / 19 });
+    expect(got("下雨了。", "可能是下雨了。").label).not.toBe("correct");
+    expect(got("也许吧。", "吧。")).toEqual({ label: "invented", cer: 2 / 3 });
+    expect([got("也许吧。", "unknown"), got("也许吧。", null), got("也许吧。", "")]).toEqual(Array(3).fill({ label: "missing" }));
   });
 
   it("speech nature is a closed list; plot and scene answers that differ go to the judge", () => {

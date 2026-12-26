@@ -39,8 +39,19 @@ export const NEAR_CER = 0.15;
 export const DISTORTED_CER = 0.5;
 export const OTHER_LINE_CER = 0.3;
 
-/** NFKC (full and half width become one), lower case, no punctuation, symbols or white space. */
-export const normalize = (s: string): string => s.normalize("NFKC").toLowerCase().replace(/[\p{P}\p{S}\p{Z}\p{C}]/gu, "");
+const DASHES = /[\u2010-\u2015\u2212]/gu;
+/** What stands between two numbers, without white space and with one kind of dash; a space when there was only white space. */
+const separator = (s: string): string => s.replace(/[\s\p{C}]/gu, "").replace(DASHES, "-") || (/\s/u.test(s) ? " " : "");
+
+/**
+ * NFKC (full and half width become one), lower case, no punctuation, symbols or white space, except between two
+ * digits, where they are part of the value: 1.5 is not 15 and 1-11 is not 11-1.
+ */
+export const normalize = (s: string): string =>
+  s
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\p{P}\p{S}\p{Z}\p{C}]+/gu, (run, at: number, all: string) => (/\p{N}$/u.test(all.slice(0, at)) && /^\p{N}/u.test(all.slice(at + run.length)) ? separator(run) : ""));
 
 const HEDGE_HEAD = /^(?:(?:maybe|perhaps|possibly|probably|likely)\b|(?:可能|也许|大概|或许|应该|似乎|好像)就?是?)[\s:,，：]*/iu;
 const HEDGE_TAIL = /[\s(（]*(?:\b(?:maybe|perhaps|possibly|probably)\b|[?？])[)）\s.]*$/iu;
@@ -49,25 +60,70 @@ export const unhedge = (s: string): string => s.trim().replace(HEDGE_HEAD, "").r
 
 const NOTHING = new Set(["", "unknown", "notstated", "notknown", "notmentioned", "none", "null", "na", "未知", "不知道", "不确定", "无法确定", "未提及", "没有提到"]);
 
-/** A model's field as text without its hedge, or null when it gave no value. */
+/** A field as text, or null when there is none or it says that nothing is known. */
+export function stated(v: unknown): string | null {
+  return (typeof v === "string" || typeof v === "number") && !NOTHING.has(normalize(String(v))) ? String(v) : null;
+}
+
+/** `stated` without its hedge; null when nothing else is left. Never for a quoted line: there the words are the value. */
 export function given(v: unknown): string | null {
-  if (typeof v !== "string" && typeof v !== "number") return null;
-  const s = unhedge(String(v));
-  return NOTHING.has(normalize(s)) ? null : s;
+  const s = stated(v);
+  return s === null ? null : stated(unhedge(s));
 }
 
-/** The first run of digits: the page of `12`, `"012"` and `img_012_03` is 12. */
+/** The value as it stands, then without its hedge: a name or an answer may itself begin with such a word. */
+const readings = (v: unknown): string[] => [stated(v), given(v)].filter((s) => s !== null);
+
+/** The person a field names. */
+export function personOf(v: unknown, known: Known): string | undefined {
+  return readings(v).map(known.person).find((p) => p !== undefined);
+}
+
+const BARE_PAGE = /^[\s#(]*(\d+)(?:\.(?:jpe?g|png|webp|gif|bmp|avif|tiff?))?[\s.)]*$/;
+/** A number marked as a page: img_045, page 45, p45, or 45 before the Chinese word for page or picture. */
+const MARKED_PAGE = /(?<!\p{L})(?:img|image|pages?|pg|p)[\s._#:-]*(\d+)|(\d+)\s*[页頁张張]/gu;
+const TILE = /^_\d+|(?<!\p{L})t(?:ile)?[\s._#:-]*\d+/gu;
+
+/**
+ * The page number of an image or page reference: a bare number (`12`, `"012"`, `012.jpg`), or the number marked as
+ * one (`img_045.jpg`, `page_0123`, `123 img_045 tile 01`). A tile may follow (`img_012_03`, `p02_t01`). Null for
+ * anything else, such as several numbers without a marker, two pages or a range: never a guess.
+ */
 export function pageOf(v: unknown): number | null {
-  const d = typeof v === "number" || typeof v === "string" ? /\d+/.exec(String(v).normalize("NFKC")) : null;
-  return d === null ? null : Number(d[0]);
+  if (typeof v === "number") return Number.isSafeInteger(v) && v >= 0 ? v : null;
+  if (typeof v !== "string") return null;
+  const s = v.normalize("NFKC").toLowerCase().replace(DASHES, "-");
+  const bare = BARE_PAGE.exec(s);
+  if (bare !== null) return Number(bare[1]);
+  const marked = [...s.matchAll(MARKED_PAGE)];
+  const m = marked[0];
+  if (m === undefined || marked.length > 1) return null;
+  if (/\d/.test(s.slice(m.index + m[0].length).replace(TILE, ""))) return null;
+  // "12-13" before the word for page: the marker is on the last of several.
+  if (m[2] !== undefined && /\d\s*[^\p{L}\p{N}\s]+\s*$/u.test(s.slice(0, m.index))) return null;
+  return Number(m[1] ?? m[2]);
 }
 
-/** Same text, or the same number when one side is only a number and the other holds exactly one ("7" and "chapter 007"). */
+/** A chapter's words, and its numbers with what separates them; leading zeros dropped. `7b` is a number of its own. */
+function chapterKey(s: string): { all: string; words: string; numbers: string[] } {
+  const t = s.normalize("NFKC").toLowerCase().replace(DASHES, "-");
+  const numbers: string[] = [];
+  const all = t.replace(/\d+(?:[a-z](?![a-z]))?(?:[^\p{L}\p{N}]+\d+(?:[a-z](?![a-z]))?)*/gu, (run) => {
+    const n = run.replace(/\d+/g, (x) => x.replace(/^0+(?=\d)/, "")).replace(/[^\p{L}\p{N}]+/gu, separator);
+    numbers.push(n);
+    return `<${n}>`;
+  });
+  return { all: all.split(/(<[^>]*>)/).map((p, i) => (i % 2 === 1 ? p : normalize(p))).join(""), words: normalize(all.replace(/<[^>]*>/g, " ")), numbers };
+}
+
+/**
+ * The same words and numbers, or the same number when one side is only a number and the other holds one ("7" and
+ * "chapter 007", "1-11" and "chapter 1-11"). Separators count: 1-11 is neither 11-1 nor 1.11 nor 111.
+ */
 export function sameChapter(a: string, b: string): boolean {
-  if (normalize(a) === normalize(b)) return true;
-  const nums = [a, b].map((s) => s.normalize("NFKC").match(/\d+/g) ?? []);
-  const bare = [a, b].some((s) => /^\d+$/.test(normalize(s)));
-  return bare && nums.every((n) => n.length === 1) && Number(nums[0]?.[0]) === Number(nums[1]?.[0]);
+  const [x, y] = [chapterKey(a), chapterKey(b)];
+  if (x.all === y.all) return x.all !== "" || a === b;
+  return (x.words === "" || y.words === "") && x.numbers.length === 1 && y.numbers.length === 1 && x.numbers[0] === y.numbers[0];
 }
 
 /** Edit distance over code points divided by the reference's length, both normalized. */
@@ -91,12 +147,12 @@ export function kendall(gold: readonly string[], order: readonly string[]): numb
   return at.length < 2 ? undefined : sum / ((at.length * (at.length - 1)) / 2);
 }
 
-/** Item labels of an order given as a list or as text ("B, C, A", "BCA"); null when there is none. */
+/** Item labels of an order given as a list or as text ("B, C, A", "BCA"), repeats kept; null when there is none. */
 export function orderOf(v: unknown): string[] | null {
   const text = typeof v === "string" ? given(v) : null;
   const list: unknown[] = Array.isArray(v) ? v : text === null ? [] : /[^\p{L}\p{N}]/u.test(text) ? text.split(/[^\p{L}\p{N}]+/u) : Array.from(text);
-  const items = [...new Set(list.map((x) => normalize(String(x))).filter((x) => x !== ""))];
-  return items.length === 0 ? null : items;
+  const items = list.map((x) => normalize(String(x ?? ""))).filter((x) => x !== "");
+  return items.length === 0 || (items.length === 1 && NOTHING.has(items[0] as string)) ? null : items;
 }
 
 /** One field of one answer. `raw` is the model's answer object; `location` reads its `chapter` and `page`. */
@@ -104,8 +160,10 @@ export function scoreField(field: Field, gold: Gold, raw: Readonly<Record<string
   if (field === "location") {
     const g = gold.location as { chapter: string; page: number };
     const chapter = given(raw.chapter);
-    const page = given(raw.page) === null ? null : pageOf(raw.page);
-    if (chapter !== null && !sameChapter(g.chapter, chapter)) return { label: "drifted" };
+    const page = pageOf(typeof raw.page === "string" ? given(raw.page) : raw.page);
+    if (readings(raw.chapter).some((c) => sameChapter(g.chapter, c))) {
+      if (page === null) return { label: "missing" };
+    } else if (chapter !== null) return { label: "drifted" };
     if (chapter === null || page === null) return { label: "missing" };
     return page === g.page ? { label: "correct" } : { label: "drifted", near: Math.abs(page - g.page) === 1 };
   }
@@ -113,35 +171,41 @@ export function scoreField(field: Field, gold: Gold, raw: Readonly<Record<string
     const g = orderOf(gold.order) as string[];
     const o = orderOf(raw.order);
     if (o === null) return { label: "missing" };
-    const t = kendall(g, o);
+    const distinct = [...new Set(o)];
+    const t = kendall(g, distinct);
     const tau = t === undefined ? {} : { tau: t };
     if (o.some((x) => !g.includes(x))) return { label: "invented", ...tau };
-    if (t !== undefined && t < 1) return { label: "drifted", ...tau };
+    // An item named twice stands in two places: not the order asked for, whatever the first mentions say.
+    if ((t !== undefined && t < 1) || distinct.length < o.length) return { label: "drifted", ...tau };
     // Items left out but none in the wrong place: an omission, not a wrong order.
     return { label: o.length === g.length ? "correct" : "missing", ...tau };
   }
-  const value = given(raw[field]);
   const g = gold[field] as string;
-  if (value === null) return { label: "missing" };
-  if (field === "speaker" || field === "listener") {
-    const p = known.person(value);
-    // Not a name anyone has: it may be a fair description of an unnamed person, which only a reader can tell.
-    return { label: p === undefined ? "judge" : p === known.person(g) ? "correct" : "drifted" };
-  }
   if (field === "line") {
-    const c = cer(g, value);
-    if (c <= NEAR_CER) return { label: c === 0 ? "correct" : "judge", cer: c };
-    const real = c <= DISTORTED_CER || known.lines.some((l) => cer(l, value) <= OTHER_LINE_CER);
+    const said = typeof raw.line === "string" || typeof raw.line === "number" ? String(raw.line) : "";
+    // The words as they are: a line may begin with "maybe" or be "I don't know". Only then, whether nothing was given.
+    if (normalize(said) === normalize(g)) return { label: "correct", cer: 0 };
+    if (stated(said) === null) return { label: "missing" };
+    const c = cer(g, said);
+    if (c <= NEAR_CER) return { label: "judge", cer: c };
+    const real = c <= DISTORTED_CER || known.lines.some((l) => cer(l, said) <= OTHER_LINE_CER);
     return { label: real ? "drifted" : "invented", cer: c };
   }
-  if (normalize(value) === normalize(g)) return { label: "correct" };
+  if (field === "speaker" || field === "listener") {
+    const p = personOf(raw[field], known);
+    if (p !== undefined) return { label: p === known.person(g) ? "correct" : "drifted" };
+    // Not a name anyone has: it may be a fair description of an unnamed person, which only a reader can tell.
+    return { label: given(raw[field]) === null ? "missing" : "judge" };
+  }
+  if (readings(raw[field]).some((v) => normalize(v) === normalize(g))) return { label: "correct" };
+  if (given(raw[field]) === null) return { label: "missing" };
   return { label: field === "nature" ? "drifted" : "judge" };
 }
 
 /** Speaker and listener exchanged: each given as the other's gold person. */
 export function isSwapped(gold: Gold, raw: Readonly<Record<string, unknown>>, known: Known): boolean {
   if (gold.speaker === undefined || gold.listener === undefined) return false;
-  const [s, l] = [given(raw.speaker), given(raw.listener)].map((v) => (v === null ? undefined : known.person(v)));
+  const [s, l] = [personOf(raw.speaker, known), personOf(raw.listener, known)];
   const [gs, gl] = [known.person(gold.speaker), known.person(gold.listener)];
   return s !== undefined && l !== undefined && gs !== gl && s === gl && l === gs;
 }
