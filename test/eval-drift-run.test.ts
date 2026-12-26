@@ -227,6 +227,39 @@ describe("going on from an earlier run", () => {
     openWork(d, data).release();
   }, TIMEOUT);
 
+  /** A resume in a process of its own, with `before` run first in it; `before` can change `fs`. */
+  const resumeWith = async (before: string, flags: string[], out: string): Promise<{ signal: string | null; code: number | null; err: string }> => {
+    const setup = `import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module"; ${before}; syncBuiltinESMExports();`;
+    const child = spawn(process.execPath, ["--experimental-transform-types", "--no-warnings", "--import", `data:text/javascript,${encodeURIComponent(setup)}`, join(SAMPLE, "..", "run.mjs"), "run", "--sample", "--paid", ...flagsOf("http://127.0.0.1:9/v1"), "--out", out, ...flags], { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, [ENV]: KEY } });
+    let err = "";
+    child.stderr.on("data", (d: Buffer) => (err += d.toString("utf8")));
+    return new Promise((resolve) => child.once("close", (code, signal) => resolve({ signal, code, err })));
+  };
+
+  it("a resume killed while it copies the earlier run leaves nothing that pays for finished answers again", async () => {
+    const flags = ["--max-usd", "1", "--rounds", "0,1"];
+    const first = await run(flags);
+    const cut = fresh();
+    // Killed when it comes to the finished answers.
+    const died = await resumeWith(`const cp = fs.cpSync; fs.cpSync = (from, to, o) => cp(from, to, { ...o, filter: (f, t) => { if (f.endsWith("steps.jsonl")) process.kill(process.pid, "SIGKILL"); return o.filter(f, t); } })`, [...flags, "--resume", first.out], cut);
+    expect([died.code === 0, died.err]).toEqual([false, ""]);
+    expect([existsSync(join(cut, "work", "LOCK")), existsSync(join(cut, "work", "steps.jsonl"))]).toEqual([true, false]);
+    const again = await run([...flags, "--resume", cut]);
+    expect([again.code, again.requests.length]).toEqual([2, 0]);
+    expect(again.err).toContain("resume from the run it was copying");
+    const rest = await run([...flags, "--resume", first.out]);
+    expect([rest.code, rest.requests.length]).toEqual([0, 0]);
+    expect(rest.results.rows).toEqual(first.results.rows);
+  }, TIMEOUT);
+
+  it("a lock that another run takes away between seeing and reading it is reported as taken", async () => {
+    const flags = ["--max-usd", "1", "--rounds", "0"];
+    const first = await run(flags);
+    writeFileSync(join(first.out, "work", "LOCK"), "");
+    const r = await resumeWith(`const seen = fs.existsSync; fs.existsSync = (p) => { const there = seen(p); if (there && String(p).endsWith("LOCK")) fs.rmSync(p); return there; }`, [...flags, "--resume", first.out], fresh());
+    expect([r.code, r.err]).toEqual([2, "drift: --resume: another run has just taken the lock of the earlier run; nothing was sent\n"]);
+  }, TIMEOUT);
+
   it("rounds can be added at the end: nothing finished is sent again or changed", async () => {
     const files = (dir: string): Record<string, string> => Object.fromEntries((readdirSync(dir, { recursive: true }) as string[]).filter((f) => statSync(join(dir, f)).isFile()).map((f) => [f, readFileSync(join(dir, f), "utf8")]));
     const flags = ["--max-usd", "1", "--concurrency", "1", "--rounds"];

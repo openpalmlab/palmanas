@@ -11,22 +11,23 @@ const rules = JSON.parse(readFileSync(new URL("../spec/vectors/rules.json", impo
 };
 
 /**
- * How many times longer `large` takes than `small`. Both slow down together on a busy machine, so the ratio holds
- * where a time limit would not. They take turns, and the fastest run of each counts: other load only ever adds time.
- * While the ratio is over `limit` more turns are taken, since a burst of load may have hit every run of one side.
+ * How many times longer `large` takes than `small`, and how long `large` takes. Both slow down together on a busy
+ * machine, so the ratio can be held to a close limit; a check that became slower at every size leaves the ratio as it
+ * is, and only the time shows it. They take turns, and the fastest run of each counts: other load only ever adds time.
+ * While a value is over its limit more turns are taken, since a burst of load may have hit every run of one side.
  */
-function growth(small: () => void, large: () => void, limit: number): number {
+function growth(small: () => void, large: () => void, maxRatio: number, maxMs: number): { ratio: number; ms: number } {
   const time = (f: () => void) => {
     const start = performance.now();
     f();
     return performance.now() - start;
   };
   let [a, b] = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
-  for (let turn = 0; turn < 3 || (turn < 10 && b / a > limit); turn++) {
+  for (let turn = 0; turn < 3 || (turn < 10 && (b / a > maxRatio || b > maxMs)); turn++) {
     a = Math.min(a, time(small));
     b = Math.min(b, time(large));
   }
-  return b / a;
+  return { ratio: b / a, ms: b };
 }
 
 describe("cascade check performance", () => {
@@ -212,19 +213,23 @@ describe("cascade check performance", () => {
   // In the third the dreams grow, 8 times, against 8 checks of the small log: about the same time when it is linear, up
   // to 8 times when it is quadratic. Both sides are the same work, so other load hits both alike; one short check would
   // fit between two interruptions that the long one cannot escape.
+  // The limits on time are for work that became slower at every size. One check of the large log takes about 70 ms in the
+  // first two cases and 330 ms in the third, about three times that with every core busy, and about 0.9 s and 4.5 s when
+  // the evidence work of each dream is done 20 times more.
   it.each([
-    ["16 times as many retractions do not slow the evidence lookups of 300 dreams", wideLog(1000, 300, false), wideLog(16000, 300, false), 1, 4],
-    ["16 times as many purged observations do not slow the evidence lookups of 300 dreams", purgedWideLog(1000, 300), purgedWideLog(16000, 300), 1, 4],
-    ["8 times as many dreams with 256 evidence each take time in proportion", purgedWideLog(200, 200), purgedWideLog(1600, 1600), 8, 2.5],
-  ] as const)("%s", (_name, small, large, times, limit) => {
+    ["16 times as many retractions do not slow the evidence lookups of 300 dreams", wideLog(1000, 300, false), wideLog(16000, 300, false), 1, 4, 500],
+    ["16 times as many purged observations do not slow the evidence lookups of 300 dreams", purgedWideLog(1000, 300), purgedWideLog(16000, 300), 1, 4, 500],
+    ["8 times as many dreams with 256 evidence each take time in proportion", purgedWideLog(200, 200), purgedWideLog(1600, 1600), 8, 2.5, 2000],
+  ] as const)("%s", (_name, small, large, times, maxRatio, maxMs) => {
     const check = (log: LogEntry[], runs: number) => {
       const purged = log.filter((e) => e.tombstone).map((e) => e.seq);
       return () => {
         for (let i = 0; i < runs; i++) expect(cascadeCheck(log, purged, [])).toEqual({ offenders: [], unverifiable: [] });
       };
     };
-    const g = growth(check(small, times), check(large, 1), limit);
-    expect(g).toBeLessThan(limit);
-    // The usual 5 s would be a limit on absolute time again.
+    const g = growth(check(small, times), check(large, 1), maxRatio, maxMs);
+    expect(g.ratio).toBeLessThan(maxRatio);
+    expect(g.ms).toBeLessThan(maxMs);
+    // Several turns take longer than the usual 5 s on a busy machine; the limits are the two above.
   }, 60_000);
 });

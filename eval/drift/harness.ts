@@ -321,7 +321,14 @@ function holder(text: string): string | null {
  */
 function lockEarlier(root: string): HeldLock {
   const own = join(root, "work", LOCK_FILE);
-  const locks = [own, join(nsDir(join(root, "work", "log"), NS), LOCK_FILE)].filter((p) => existsSync(p)).map((path) => ({ path, text: readFileSync(path, "utf8") }));
+  const taken = "--resume: another run has just taken the lock of the earlier run; nothing was sent";
+  let locks: { path: string; text: string }[];
+  try {
+    locks = [own, join(nsDir(join(root, "work", "log"), NS), LOCK_FILE)].filter((p) => existsSync(p)).map((path) => ({ path, text: readFileSync(path, "utf8") }));
+  } catch {
+    // There a moment ago and gone or unreadable now: another run is moving the dead one's lock out of its way.
+    throw new Error(taken);
+  }
   const who = locks.map((l) => holder(l.text)).find((w) => w !== null);
   if (who !== undefined) throw new Error(`--resume: the earlier run is locked by ${who} and may still be going. If it is over (its process number may have gone to another program), delete ${locks.map((l) => l.path).join(" and ")} and resume again`);
   try {
@@ -338,7 +345,7 @@ function lockEarlier(root: string): HeldLock {
     }
     return acquireLock(root, "work", new Date());
   } catch {
-    throw new Error("--resume: another process has just started on the earlier run");
+    throw new Error(taken);
   }
 }
 
@@ -353,7 +360,7 @@ export function openWork(o: DriftOptions, data: Data): { work: string; release: 
   const settings = settingsOf(o, data);
   if (o.resume !== undefined) {
     const before = join(o.resume, "work");
-    if (!existsSync(join(before, "settings.json"))) throw new Error("--resume is not the results directory of an earlier run");
+    if (!existsSync(join(before, "settings.json"))) throw new Error("--resume: no work/settings.json there. Either it is not the results directory of an earlier run, or that run was itself a resume and was cut off while copying: then resume from the run it was copying, which still has everything");
     const earlier = JSON.parse(readFileSync(join(before, "settings.json"), "utf8")) as Record<string, unknown>;
     const changed = Object.keys(settings).filter((k) => earlier[k] !== settings[k] && !(k === "--rounds" && String(settings[k]).startsWith(`${String(earlier[k])},`)));
     if (changed.length > 0) throw new Error(`--resume: the earlier run had other settings: ${changed.join(", ")}. Nothing was sent; use the same ones (--rounds may only get more rounds at its end), or start a new run without --resume, which pays for everything again`);
@@ -367,9 +374,11 @@ export function openWork(o: DriftOptions, data: Data): { work: string; release: 
     } catch (e) {
       throw e instanceof LogError ? new Error("--out is in use by another run") : e;
     }
-    // Without the locks: they are not this run's.
-    if (o.resume !== undefined) cpSync(join(o.resume, "work"), work, { recursive: true, filter: (from) => basename(from) !== LOCK_FILE });
-    writeFileSync(join(work, "settings.json"), JSON.stringify(settings));
+    // Without the locks: they are not this run's. And without the settings: a directory that has them can be resumed, so
+    // they come last and at once. A copy cut off before that lacks finished answers, which would be paid for again.
+    if (o.resume !== undefined) cpSync(join(o.resume, "work"), work, { recursive: true, filter: (from) => basename(from) !== LOCK_FILE && basename(from) !== "settings.json" });
+    writeFileSync(join(work, "settings.json.tmp"), JSON.stringify(settings));
+    renameSync(join(work, "settings.json.tmp"), join(work, "settings.json"));
   } catch (e) {
     release();
     throw e;
