@@ -3,17 +3,17 @@ import { spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { knownWrong, loadData } from "../eval/drift/data.js";
 import type { Data, Question } from "../eval/drift/data.js";
 import { fakeEndpoint } from "../eval/drift/fake.js";
 import type { FakeRequest } from "../eval/drift/fake.js";
-import { answerInput, ARMS, fieldsAsked, repeats } from "../eval/drift/harness.js";
+import { answerInput, ARMS, fieldsAsked, openWork, repeats } from "../eval/drift/harness.js";
 import { main } from "../eval/drift/main.js";
 import { readLines } from "../eval/drift/model.js";
-import { SAMPLE } from "../eval/drift/options.js";
+import { parseDrift, SAMPLE } from "../eval/drift/options.js";
 import { NS } from "../eval/drift/recall.js";
 import type { Results } from "../eval/drift/run-report.js";
 import { replayLog } from "../src/alaya/index.js";
@@ -51,12 +51,12 @@ interface How {
   base?: string;
   sample?: boolean;
   config?: unknown;
+  out?: string;
 }
 const flagsOf = (base: string): string[] => ["--base-url", base, "--model", "m", "--key-env", ENV, "--price-in", "1", "--price-out", "1", "--max-tokens", "2000"];
-async function run(flags: string[], fake: Parameters<typeof fakeEndpoint>[0] = {}, { spy = () => undefined, consent = ["--paid"], base = "http://127.0.0.1:9/v1", sample = true, config = {} }: How = {}): Promise<Run> {
+async function run(flags: string[], fake: Parameters<typeof fakeEndpoint>[0] = {}, { spy = () => undefined, consent = ["--paid"], base = "http://127.0.0.1:9/v1", sample = true, config = {}, out = fresh() }: How = {}): Promise<Run> {
   vi.stubEnv(ENV, KEY);
   const f = fakeEndpoint(fake);
-  const out = fresh();
   let [err, stdout] = ["", ""];
   const code = await main(["run", ...(sample ? ["--sample"] : []), ...flagsOf(base).filter((_, i, a) => !flags.includes(a[i - (i % 2)] as string)), "--out", out, ...consent, ...flags], {
     env: (n) => process.env[n],
@@ -121,18 +121,19 @@ interface Ledger {
 }
 
 describe("going on from an earlier run", () => {
-  it("a run killed inside a dream call goes on with every paid answer kept, but not while it is alive", async () => {
+  // Which request of the role hangs: one that comes after some that were paid for.
+  it.each([["dream", 1], ["answerer", 5], ["judge", 1]] as const)("a run killed inside a %s call goes on with every paid answer kept, but not while it is alive", async (role, nth) => {
     vi.stubEnv(ENV, KEY);
-    // A local endpoint that answers until the first dream call and lets that one hang.
+    // A local endpoint that answers until that call and lets it hang.
     const fake = fakeEndpoint();
     let hanging = (): void => undefined;
-    const inDream = new Promise<void>((resolve) => (hanging = resolve));
+    const inCall = new Promise<void>((resolve) => (hanging = resolve));
     const server = createServer((req, res) => {
       const parts: Buffer[] = [];
       req.on("data", (p: Buffer) => parts.push(p));
       req.on("end", () => {
         void fake.fetch("", { body: Buffer.concat(parts).toString("utf8") }).then(async (r) => {
-          if (fake.requests.at(-1)?.role === "dream") hanging();
+          if (fake.requests.at(-1)?.role === role && fake.requests.filter((x) => x.role === role).length === nth) hanging();
           else res.end(await r.text());
         });
       });
@@ -144,13 +145,14 @@ describe("going on from an earlier run", () => {
     const child = spawn(process.execPath, ["--experimental-transform-types", "--no-warnings", join(SAMPLE, "..", "run.mjs"), "run", "--sample", "--paid", ...flagsOf(base), "--out", out, ...flags], { stdio: "ignore", env: { ...process.env, [ENV]: KEY } });
     try {
       const ended = new Promise((resolve) => child.once("exit", resolve));
-      expect(await Promise.race([inDream.then(() => "in the dream call"), ended.then(() => "exited early")])).toBe("in the dream call");
-      const lock = join(out, "work", "log", NS, "LOCK");
-      expect((JSON.parse(readFileSync(lock, "utf8")) as { pid: number }).pid).toBe(child.pid);
+      expect(await Promise.race([inCall.then(() => "in the call"), ended.then(() => "exited early")])).toBe("in the call");
+      const lock = join(out, "work", "LOCK");
 
       const early = await run([...flags, "--resume", out], {}, { base });
       expect([early.code, early.requests.length, existsSync(lock)]).toEqual([2, 0, true]);
       expect(early.err).toContain(`locked by process ${child.pid} on this machine`);
+      const second = await run(flags, {}, { base, out });
+      expect([second.code, second.requests.length]).toEqual([2, 0]);
 
       child.kill("SIGKILL");
       await ended;
@@ -160,11 +162,14 @@ describe("going on from an earlier run", () => {
       expect([rest.code, rest.results.status]).toEqual([0, "finished"]);
       expect(rest.results.rows).toEqual(full.results.rows);
       // Only the call that was cut off is made again; it stays in the ledger at its worst case.
+      expect(fake.requests.length).toBeGreaterThan(1);
       expect(rest.requests).toHaveLength(full.requests.length - (fake.requests.length - 1));
-      expect(rest.requests[0]?.role).toBe("dream");
+      expect(rest.requests[0]).toEqual(fake.requests.at(-1));
       const cut = readLines<Ledger>(join(out, "work", "calls.jsonl")).at(-1) as Ledger;
-      expect([cut.role, cut.accounting]).toEqual(["dream", "worst_case"]);
+      expect([cut.role, cut.accounting]).toEqual([role, "worst_case"]);
       expect(rest.results.budget.spent).toBeCloseTo(full.results.budget.spent + cut.worst, 3);
+      // Both are over: no lock is left, in the earlier directory neither.
+      expect([existsSync(lock), existsSync(join(rest.out, "work", "LOCK"))]).toEqual([false, false]);
     } finally {
       child.kill("SIGKILL");
       server.closeAllConnections();
@@ -172,27 +177,94 @@ describe("going on from an earlier run", () => {
     }
   }, TIMEOUT);
 
-  it("a lock whose owner cannot be looked up is not taken for a dead one", async () => {
+  it("a lock whose owner may be alive or cannot be looked up is not taken for a dead one", async () => {
     const flags = ["--max-usd", "1", "--rounds", "0"];
     const first = await run(flags);
-    const lock = join(first.out, "work", "log", NS, "LOCK");
-    for (const text of ["", JSON.stringify({ pid: 1, host: "some-other-host", acquired: "", token: "" })]) {
-      writeFileSync(lock, text);
+    const [lock, log] = [join(first.out, "work", "LOCK"), join(first.out, "work", "log", NS, "LOCK")];
+    const refused = async (path: string) => {
       const r = await run([...flags, "--resume", first.out]);
       expect([r.code, r.requests.length]).toEqual([2, 0]);
-      expect(r.err).toContain(`delete ${lock}`);
+      expect(r.err).toContain(`delete ${path}`);
+    };
+    for (const path of [lock, log]) {
+      for (const text of ["", JSON.stringify({ pid: 1, host: "some-other-host", acquired: "", token: "" })]) {
+        writeFileSync(path, text);
+        await refused(path);
+      }
+      rmSync(path);
     }
-    rmSync(lock);
+    // The killed run's process number now belongs to another program.
+    const other = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+    try {
+      const info = JSON.stringify({ pid: other.pid, host: hostname(), acquired: "", token: "" });
+      for (const path of [lock, log]) writeFileSync(path, info);
+      await refused(`${lock} and ${log}`);
+      expect(readFileSync(lock, "utf8")).toBe(info);
+      for (const path of [lock, log]) rmSync(path);
+      expect((await run([...flags, "--resume", first.out])).code).toBe(0);
+      for (const path of [lock, log]) writeFileSync(path, info);
+    } finally {
+      const gone = new Promise((resolve) => other.once("exit", resolve));
+      other.kill("SIGKILL");
+      await gone;
+    }
     expect((await run([...flags, "--resume", first.out])).code).toBe(0);
+  }, TIMEOUT);
+
+  it("two runs cannot start on one directory at once, and neither can two resumes of one run", async () => {
+    const first = await run(["--max-usd", "1", "--rounds", "0"]);
+    const options = (more: string[]) => parseDrift(["run", "--sample", "--paid", ...flagsOf("http://127.0.0.1:9/v1"), "--max-usd", "1", "--rounds", "0", ...more], () => ({}));
+    // Both have read their options before either has written anything.
+    const out = fresh();
+    const [a, b] = [options(["--out", out]), options(["--out", out])];
+    const running = openWork(a, data);
+    expect(() => openWork(b, data)).toThrow("--out is in use by another run");
+    running.release();
+    const [c, d] = [options(["--out", fresh(), "--resume", first.out]), options(["--out", fresh(), "--resume", first.out])];
+    const resumed = openWork(c, data);
+    expect(() => openWork(d, data)).toThrow("the earlier run is locked by process");
+    resumed.release();
+    openWork(d, data).release();
+  }, TIMEOUT);
+
+  it("rounds can be added at the end: nothing finished is sent again or changed", async () => {
+    const files = (dir: string): Record<string, string> => Object.fromEntries((readdirSync(dir, { recursive: true }) as string[]).filter((f) => statSync(join(dir, f)).isFile()).map((f) => [f, readFileSync(join(dir, f), "utf8")]));
+    const flags = ["--max-usd", "1", "--concurrency", "1", "--rounds"];
+    const first = await run([...flags, "0,1,2"]);
+    const before = files(first.out);
+    const more = await run([...flags, "0,1,2,4", "--resume", first.out]);
+    const whole = await run([...flags, "0,1,2,4"]);
+    expect([more.code, more.results.status, more.results.config.rounds]).toEqual([0, "finished", [0, 1, 2, 4]]);
+    // Together the two sent what one run over all rounds sends, and found the same.
+    expect(more.requests.length).toBeGreaterThan(0);
+    // (A dream request holds the time its records were written, which differs between two runs.)
+    const sent = (r: Run) => r.requests.map((x) => (x.role === "dream" ? "dream" : x));
+    expect([...sent(first), ...sent(more)]).toEqual(sent(whole));
+    expect(more.results.rows).toEqual(whole.results.rows);
+    expect(files(first.out)).toEqual(before);
+    const early = (r: Results) => {
+      const upTo2 = <T extends { round: number }>(xs: readonly T[]) => xs.filter((x) => x.round <= 2);
+      return JSON.stringify([upTo2(r.rows), upTo2(r.states), upTo2(r.arms), r.analysis.map((a) => [a.set, a.field, upTo2(a.arms), upTo2(a.pairs)])]);
+    };
+    expect(early(more.results)).toBe(early(first.results));
+
+    for (const rounds of ["0,1", "0,2", "1,2", "0,1,3", "0,1,3,4"]) {
+      const r = await run([...flags, rounds, "--resume", first.out]);
+      expect([r.code, r.requests.length], rounds).toEqual([2, 0]);
+      expect(r.err, rounds).toContain("the earlier run had other settings: --rounds. ");
+    }
+    // Another order is no list of rounds at all.
+    const r = await run([...flags, "0,2,1", "--resume", first.out]);
+    expect([r.code, r.requests.length]).toEqual([2, 0]);
   }, TIMEOUT);
 
   it("is refused when anything that changes a request, its price or the comparison differs, by name", async () => {
     // Every role has its own model and prices, so that each flag below changes one setting only.
-    const settings: Record<string, string> = { "--rounds": "0", "--k": "10", "--batch-bytes": "65536", "--seed": "1", "--max-tokens": "2000", "--price-in": "1", "--price-out": "1", "--model": "m", "--base-url": "http://127.0.0.1:9/v1", "--answer-model": "a", "--answer-price-in": "1", "--answer-price-out": "1", "--answer-max-tokens": "2048", "--judge-model": "j", "--judge-price-in": "1", "--judge-price-out": "1", "--reasoning-effort": "low" };
+    const settings: Record<string, string> = { "--rounds": "0,1", "--k": "10", "--batch-bytes": "65536", "--seed": "1", "--max-tokens": "2000", "--price-in": "1", "--price-out": "1", "--model": "m", "--base-url": "http://127.0.0.1:9/v1", "--answer-model": "a", "--answer-price-in": "1", "--answer-price-out": "1", "--answer-max-tokens": "2048", "--judge-model": "j", "--judge-price-in": "1", "--judge-price-out": "1", "--reasoning-effort": "low" };
     const flags = (change: Record<string, string> = {}) => ["--max-usd", "1", ...Object.entries({ ...settings, ...change }).flat()];
     const first = await run(flags());
     expect(first.code).toBe(0);
-    const other: Record<string, string> = { "--rounds": "0,1", "--k": "9", "--batch-bytes": "60000", "--seed": "2", "--max-tokens": "1999", "--price-in": "2", "--price-out": "2", "--model": "m2", "--base-url": "http://127.0.0.1:9/v2", "--answer-model": "a2", "--answer-price-in": "2", "--answer-price-out": "2", "--answer-max-tokens": "1024", "--judge-model": "j2", "--judge-price-in": "2", "--judge-price-out": "2", "--reasoning-effort": "high" };
+    const other: Record<string, string> = { "--rounds": "0,2", "--k": "9", "--batch-bytes": "60000", "--seed": "2", "--max-tokens": "1999", "--price-in": "2", "--price-out": "2", "--model": "m2", "--base-url": "http://127.0.0.1:9/v2", "--answer-model": "a2", "--answer-price-in": "2", "--answer-price-out": "2", "--answer-max-tokens": "1024", "--judge-model": "j2", "--judge-price-in": "2", "--judge-price-out": "2", "--reasoning-effort": "high" };
     expect(Object.keys(other)).toEqual(Object.keys(settings));
     const refused = async (now: string[], name: string, how: How = {}) => {
       const r = await run([...now, "--resume", first.out], {}, how);

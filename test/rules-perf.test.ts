@@ -1,5 +1,6 @@
 // Performance bounds of the purge closure check (spec/README.md section 6), kept apart from the rule vectors so
-// these larger logs run in their own file. Each bound is far below what the quadratic or worse versions took.
+// these larger logs run in their own file. A case that takes a small part of its bound is bounded in time, far below
+// what the quadratic or worse versions took; the lookups in wide dreams are bounded by growth (see `growth`).
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { cascadeCheck } from "../src/rules.js";
@@ -8,6 +9,25 @@ import type { LogEntry } from "../src/rules.js";
 const rules = JSON.parse(readFileSync(new URL("../spec/vectors/rules.json", import.meta.url), "utf8")) as {
   cascade: { verify: { name: string; log: LogEntry[] }[] };
 };
+
+/**
+ * How many times longer `large` takes than `small`. Both slow down together on a busy machine, so the ratio holds
+ * where a time limit would not. They take turns, and the fastest run of each counts: other load only ever adds time.
+ * While the ratio is over `limit` more turns are taken, since a burst of load may have hit every run of one side.
+ */
+function growth(small: () => void, large: () => void, limit: number): number {
+  const time = (f: () => void) => {
+    const start = performance.now();
+    f();
+    return performance.now() - start;
+  };
+  let [a, b] = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
+  for (let turn = 0; turn < 3 || (turn < 10 && b / a > limit); turn++) {
+    a = Math.min(a, time(small));
+    b = Math.min(b, time(large));
+  }
+  return b / a;
+}
 
 describe("cascade check performance", () => {
   // The replay must stay linear in the number of ambiguous perfumes (an agent can write any number).
@@ -164,21 +184,16 @@ describe("cascade check performance", () => {
     }
     return log;
   };
-  // With an array, 6000 + 6000 took 6 s (rollbacks) and 19 s (dreams); the dream shape is still linear work over its
-  // 256 evidence per dream (nature derivation), so it runs at 3000 (about 12k lines) with the same 2 s bound.
-  it.each([
-    ["rollbacks of a seed with 256 sources", 6000, true],
-    ["dreams with 256 evidence each", 3000, false],
-  ] as const)("retractions, then as many %s, verify in linear time", (_name, n, rollbacks) => {
-    const log = wideLog(n, n, rollbacks);
+  // With an array, 6000 + 6000 took 6 s.
+  it("6000 retractions, then as many rollbacks of a seed with 256 sources, verify in linear time", () => {
+    const log = wideLog(6000, 6000, true);
     const start = performance.now();
     const r = cascadeCheck(log, [], []);
     const ms = performance.now() - start;
     expect(r).toEqual({ offenders: [], unverifiable: [] });
     expect(ms).toBeLessThan(2000);
   });
-  // Purged observations are looked up in a set too. As an array, the dream shape above with the
-  // retractions replaced by purged observations took 2 s at 3000 and 4 s at 4500.
+  // Purged observations are looked up in a set too: the dream shape above with the retractions replaced by them.
   const purgedWideLog = (p: number, n: number): LogEntry[] => {
     const log = wideLog(0, n, false);
     const at = 257; // after the config and the 256 sources
@@ -191,13 +206,25 @@ describe("cascade check performance", () => {
           : e;
     return [...log.slice(0, at), ...purged, ...log.slice(at).map(shift)];
   };
-  it.each([4500])("%i purged observations, then as many dreams with 256 evidence each, verify in linear time", (n) => {
-    const log = purgedWideLog(n, n);
-    const purged = log.filter((e) => e.tombstone).map((e) => e.seq);
-    const start = performance.now();
-    const r = cascadeCheck(log, purged, []);
-    const ms = performance.now() - start;
-    expect(r).toEqual({ offenders: [], unverifiable: [] });
-    expect(ms).toBeLessThan(2000);
-  });
+  // The dreams do linear work over their evidence whatever the lookup costs, and that work is most of the time. So in the
+  // first two cases their number stays the same and only what is looked up grows, 16 times: with a set that adds little
+  // more than its own log lines (about 1.2 times the time), with an array the lookups take most of it (9 to 12 times).
+  // In the third the dreams grow, 8 times, against 8 checks of the small log: about the same time when it is linear, up
+  // to 8 times when it is quadratic. Both sides are the same work, so other load hits both alike; one short check would
+  // fit between two interruptions that the long one cannot escape.
+  it.each([
+    ["16 times as many retractions do not slow the evidence lookups of 300 dreams", wideLog(1000, 300, false), wideLog(16000, 300, false), 1, 4],
+    ["16 times as many purged observations do not slow the evidence lookups of 300 dreams", purgedWideLog(1000, 300), purgedWideLog(16000, 300), 1, 4],
+    ["8 times as many dreams with 256 evidence each take time in proportion", purgedWideLog(200, 200), purgedWideLog(1600, 1600), 8, 2.5],
+  ] as const)("%s", (_name, small, large, times, limit) => {
+    const check = (log: LogEntry[], runs: number) => {
+      const purged = log.filter((e) => e.tombstone).map((e) => e.seq);
+      return () => {
+        for (let i = 0; i < runs; i++) expect(cascadeCheck(log, purged, [])).toEqual({ offenders: [], unverifiable: [] });
+      };
+    };
+    const g = growth(check(small, times), check(large, 1), limit);
+    expect(g).toBeLessThan(limit);
+    // The usual 5 s would be a limit on absolute time again.
+  }, 60_000);
 });

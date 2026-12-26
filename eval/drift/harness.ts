@@ -1,17 +1,20 @@
 // The paid run: observations into a fresh namespace, dream rounds over it, and after each selected round the same
 // questions recalled with `observed` off, also and only from the same state.
 // `recall` (not TracedRecall) is used throughout: it writes nothing, so no arm can change what another one reads.
-import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { replayLog, toReplayRecord } from "../../src/alaya/index.js";
 import type { Alaya } from "../../src/alaya/index.js";
 import { DreamError, runDream, SYSTEM_PROMPT } from "../../src/dream/index.js";
 import { failureOf, OpenAICompatDreamBackend, PROMPT_VERSION } from "../../src/dream/backends/index.js";
 import { recall } from "../../src/index.js";
 import { sha256Hex } from "../../src/jcs.js";
-import { breakLock, logDigest, LogWriter, nsDir, readLog } from "../../src/log/index.js";
+import { logDigest, LogError, LogWriter, nsDir, readLog } from "../../src/log/index.js";
 import type { LockInfo } from "../../src/log/index.js";
+import { LOCK_FILE } from "../../src/log/layout.js";
+import { acquireLock, releaseLock } from "../../src/log/lock.js";
+import type { HeldLock } from "../../src/log/lock.js";
 import { idFor } from "../acceptance/options.js";
 import { knownWrong, observations } from "./data.js";
 import type { Data, Question } from "./data.js";
@@ -267,7 +270,8 @@ export async function runAll(client: Client, data: Data, work: string, out: RunO
 /**
  * Everything that changes a request, its price or what is compared, by the flag that sets it. A resume needs all of it
  * unchanged: otherwise finished work is silently paid for again, or arms and rounds of one report were made under
- * different conditions. Not here: the cap, --timeout-ms, --concurrency and --key-env.
+ * different conditions. Only rounds may be added after the last one: they build on what is there and change none of it.
+ * Not here: the cap, --timeout-ms, --concurrency and --key-env.
  */
 function settingsOf(o: DriftOptions, data: Data): Record<string, unknown> {
   const s = o.shared as NonNullable<DriftOptions["shared"]>;
@@ -298,40 +302,77 @@ function settingsOf(o: DriftOptions, data: Data): Record<string, unknown> {
   };
 }
 
-/**
- * Refuse to go on from a run whose log may still be written: its lock names a live process of this machine, or one
- * that cannot be looked up from here. A process killed during a dream leaves its lock behind; that one is no obstacle.
- */
-function refuseLiveLock(log: string): void {
-  const path = join(nsDir(log, NS), "LOCK");
-  if (!existsSync(path)) return;
+/** Who holds a lock with this content; null when it was a process of this machine that is gone. */
+function holder(text: string): string | null {
   let who = "an unknown process";
   try {
-    const { pid, host } = JSON.parse(readFileSync(path, "utf8")) as LockInfo;
+    const { pid, host } = JSON.parse(text) as LockInfo;
     who = `process ${pid} on ${host === hostname() ? "this machine" : "another machine"}`;
     if (host === hostname() && Number.isSafeInteger(pid) && pid > 0) process.kill(pid, 0);
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ESRCH") return;
+    if ((e as NodeJS.ErrnoException).code === "ESRCH") return null;
   }
-  throw new Error(`--resume: the earlier run is locked by ${who} and may still be going. If it is over, delete ${path} and resume again`);
+  return who;
 }
 
-/** Start or go on with the work directory `out`/work; throws a plain Error when the earlier run had other inputs or settings. */
-export function openWork(o: DriftOptions, data: Data): string {
-  const work = join(o.out as string, "work");
+/**
+ * Take the lock of an earlier run's work directory. Refused while a process that may be alive holds it, or the log in
+ * it; a killed run leaves its locks behind, and those are no obstacle.
+ */
+function lockEarlier(root: string): HeldLock {
+  const own = join(root, "work", LOCK_FILE);
+  const locks = [own, join(nsDir(join(root, "work", "log"), NS), LOCK_FILE)].filter((p) => existsSync(p)).map((path) => ({ path, text: readFileSync(path, "utf8") }));
+  const who = locks.map((l) => holder(l.text)).find((w) => w !== null);
+  if (who !== undefined) throw new Error(`--resume: the earlier run is locked by ${who} and may still be going. If it is over (its process number may have gone to another program), delete ${locks.map((l) => l.path).join(" and ")} and resume again`);
+  try {
+    const dead = locks.find((l) => l.path === own);
+    if (dead !== undefined) {
+      // Moved, not deleted: of two processes that both saw the dead one's lock, the later could delete the earlier's new one.
+      const aside = `${own}.${process.pid}`;
+      renameSync(own, aside);
+      if (readFileSync(aside, "utf8") !== dead.text) {
+        renameSync(aside, own);
+        throw new Error("taken");
+      }
+      rmSync(aside);
+    }
+    return acquireLock(root, "work", new Date());
+  } catch {
+    throw new Error("--resume: another process has just started on the earlier run");
+  }
+}
+
+/**
+ * Start or go on with the work directory `out`/work, and hold it until `release`. The earlier run's directory is held
+ * as well: two resumes of it at once would both pay for what it lacks. Throws a plain Error when that is not possible,
+ * or when the earlier run had other inputs or settings.
+ */
+export function openWork(o: DriftOptions, data: Data): { work: string; release: () => void } {
+  const root = o.out as string;
+  const work = join(root, "work");
   const settings = settingsOf(o, data);
   if (o.resume !== undefined) {
     const before = join(o.resume, "work");
     if (!existsSync(join(before, "settings.json"))) throw new Error("--resume is not the results directory of an earlier run");
     const earlier = JSON.parse(readFileSync(join(before, "settings.json"), "utf8")) as Record<string, unknown>;
-    const changed = Object.keys(settings).filter((k) => earlier[k] !== settings[k]);
-    if (changed.length > 0) throw new Error(`--resume: the earlier run had other settings: ${changed.join(", ")}. Nothing was sent; use the same ones, or start a new run without --resume, which pays for everything again`);
-    refuseLiveLock(join(before, "log"));
-    cpSync(before, work, { recursive: true });
-    // The copy is this run's own: a lock in it was the dead process's.
-    if (existsSync(join(work, "log"))) breakLock(join(work, "log"), NS);
+    const changed = Object.keys(settings).filter((k) => earlier[k] !== settings[k] && !(k === "--rounds" && String(settings[k]).startsWith(`${String(earlier[k])},`)));
+    if (changed.length > 0) throw new Error(`--resume: the earlier run had other settings: ${changed.join(", ")}. Nothing was sent; use the same ones (--rounds may only get more rounds at its end), or start a new run without --resume, which pays for everything again`);
   }
-  mkdirSync(work, { recursive: true });
-  writeFileSync(join(work, "settings.json"), JSON.stringify(settings));
-  return work;
+  const held: HeldLock[] = [];
+  const release = () => held.forEach(releaseLock);
+  try {
+    if (o.resume !== undefined) held.push(lockEarlier(o.resume));
+    try {
+      held.push(acquireLock(root, "work", new Date()));
+    } catch (e) {
+      throw e instanceof LogError ? new Error("--out is in use by another run") : e;
+    }
+    // Without the locks: they are not this run's.
+    if (o.resume !== undefined) cpSync(join(o.resume, "work"), work, { recursive: true, filter: (from) => basename(from) !== LOCK_FILE });
+    writeFileSync(join(work, "settings.json"), JSON.stringify(settings));
+  } catch (e) {
+    release();
+    throw e;
+  }
+  return { work, release };
 }
