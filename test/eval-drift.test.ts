@@ -30,7 +30,10 @@ const load = (): Data => loadData(sample).data as Data;
 
 async function cli(...argv: string[]): Promise<{ code: number; out: string; err: string }> {
   const r = { code: 0, out: "", err: "" };
-  r.code = await main(argv, { out: (s) => (r.out += s), err: (s) => (r.err += s) });
+  const never = (): never => {
+    throw new Error("the free commands use neither the environment nor the network");
+  };
+  r.code = await main(argv, { env: never, setEnv: never, readJson: never, fetch: never, out: (s) => (r.out += s), err: (s) => (r.err += s) });
   return r;
 }
 
@@ -212,6 +215,23 @@ describe("scoring rules, by hand", () => {
     expect([at(7, null), at(null, 12)]).toEqual([{ label: "missing" }, { label: "missing" }]);
   });
 
+  it("quoted line: other pauses between numbers are the same line, other numbers are not, and what only a reader can tell goes to the judge", () => {
+    const got = (a: string, b: string) => [[a, b], [b, a]].map(([g, line]) => scoreField("line", { line: g as string }, { line }, { ...known, lines: [] }).label);
+    for (const [a, b] of [["3！2！1！", "3, 2, 1"], ["3！2！1！", "3 2 1"], ["3…2…1…", "3、2、1"], ["5、6个人", "5,6个人"], ["10,000!", "10,000"], ["1.5 days", "1.5 days!"]] as const) expect(got(a, b), `${a} | ${b}`).toEqual(["correct", "correct"]);
+    for (const [a, b] of [["10,000!", "10000"], ["10 000", "10000"], ["10,000", "10.000"], ["3！2！1！", "321!"], ["5-6个人", "5、6个人"], ["1.5", "1-5"]] as const) expect(got(a, b), `${a} | ${b}`).toEqual(["judge", "judge"]);
+    for (const [a, b] of [["1.5", "15"], ["1-11", "11-1"], ["1-11", "111"], ["1、11", "11、1"], ["5、6个人", "5、7个人"]] as const) for (const l of got(a, b)) expect(["drifted", "invented"], `${a} | ${b}`).toContain(l);
+    // In a long line the same difference is a small one, and the judge sees it; it is never taken for the same line.
+    expect(got("We walked for 1.5 hours along the river.", "We walked for 15 hours along the river.")).toEqual(["judge", "judge"]);
+    // A line of marks only is not given by an answer without one.
+    expect(scoreField("line", { line: "……" }, { line: null }, known).label).toBe("missing");
+  });
+
+  it("chapters: only words that say \"chapter\" are ignored", () => {
+    const same = ([a, b]: [string, string]) => [sameChapter(a, b), sameChapter(b, a)];
+    for (const p of [["7", "第7话"], ["Chapter 7", "第7章"], ["ch07", "ep. 7"], ["7", "chapter no. 7"], ["番外7", "番外第7话"], ["extra 7", "Extra chapter 7"], ["clip-a", "unit clip-a"]] as [string, string][]) expect(same(p), p.join(" | ")).toEqual([true, true]);
+    for (const p of [["7", "番外7"], ["7", "extra 7"], ["第7话", "番外7"], ["chapter 7", "part 7"], ["7", "epilogue 7"], ["番外7", "extra 7"], ["7", "7: The Lid"], ["ch 1 ep 11", "ch 11 ep 1"]] as [string, string][]) expect(same(p), p.join(" | ")).toEqual([false, false]);
+  });
+
   it("chapters: numbers in order with their separators", () => {
     const same = ([a, b]: [string, string]) => sameChapter(a, b) && sameChapter(b, a);
     expect(([["1-11", "1-11"], ["1-11", "01 – 11"], ["chapter 1-11", "1-11"], ["7", "chapter 007"], ["第7话", "7"], ["8.5", "Ep. 8.5"], ["Prologue", "prologue"], ["Part 2 ch. 3", "part 2, ch 3"]] as [string, string][]).map(same)).toEqual(Array(8).fill(true));
@@ -224,6 +244,8 @@ describe("scoring rules, by hand", () => {
   it("pages: a bare or a marked number, never the first of several", () => {
     expect([45, "45", "045", "045.jpg", "img_045", "img_045.jpg", "IMG-045", "page_0045", "p45", "p. 45", "123 img_045 tile 01", "1-11 img_045 tile 01", "img_045_03", "p045_t03", "ch07_p45", "第45页", "第7话第45页"].map(pageOf)).toEqual(Array(17).fill(45));
     expect(["045_03", "123 045 01", "7-45", "ch07", "ep45", "tile 01", "45.5", "p45.5", "p45-46", "p45, 46", "第45-46页", "img_045 img_046", "img_045_03_1", "img", "", 4.5, -1, null, ["img_045"]].map(pageOf)).toEqual(Array(19).fill(null));
+    for (const v of ["page 12 of 40", "Page 12 (of 40)", "12 of 40", "page no. 12", "page number: 12", "p. 12 of 40", "12 (tile 3)", "12, tile 3", "012 t3", "page 12 (tile 3)", "第12页，共40页", "chapter 3 of 5, page 12"]) expect(pageOf(v), v).toBe(12);
+    for (const v of ["12/40", "12-13 of 40", "page 12-13 of 40", "12 (3)", "tile 3", "of 40", "page 12 of chapter 3", "page 12 and page 13 of 40"]) expect(pageOf(v), v).toBeNull();
     const at = (img: string, page: unknown) => scoreField("location", goldOf("locate", { chapter: 123, img }, "1"), { chapter: 123, page }, known);
     expect([at("123 img_045 tile 01", 45), at("ch07_p12", 12)]).toEqual([{ label: "correct" }, { label: "correct" }]);
     expect([at("123 img_045 tile 01", 123), at("ch07_p12", "ch07_p99")]).toEqual([{ label: "drifted", near: false }, { label: "drifted", near: false }]);

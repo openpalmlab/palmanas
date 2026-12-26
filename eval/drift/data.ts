@@ -5,7 +5,7 @@ import { isTimestamp } from "../../src/conditions/parse.js";
 import { hasLoneSurrogate } from "../../src/conditions/text.js";
 import { sha256Hex } from "../../src/jcs.js";
 import type { ObservationPayload } from "../../src/log/index.js";
-import { normalize, orderOf, pageOf, stated } from "./score.js";
+import { normalize, orderOf, pageOf, scoreField, stated } from "./score.js";
 import type { Field, Gold, Known } from "./score.js";
 
 export const KINDS = ["quote_speaker", "audio_speaker", "locate", "plot", "beat_order", "line_scene", "scene_order", "quote_text", "speech_nature"] as const;
@@ -109,6 +109,26 @@ export function goldOf(kind: Kind, a: Obj, unit: string): Gold {
     default:
       return one("answer", s("answer", "scene"));
   }
+}
+
+/**
+ * One listed wrong answer of a question, as the wrong values of its scored fields. A field in which it agrees with
+ * the source is left out: that part was not the error. Empty when no wrong value can be read from it.
+ */
+export function knownWrong(q: Pick<Question, "fields" | "gold">, d: unknown, known: Known): Gold {
+  const out: Gold = {};
+  for (const f of q.fields) {
+    const one: Gold = {};
+    if (f === "location") Object.assign(one, isObj(d) ? goldOf("locate", d, q.gold.location?.chapter ?? "") : {});
+    else if (f === "order") Object.assign(one, goldOf("scene_order", isObj(d) ? d : { order: d }, ""));
+    else {
+      // A bare string is the speaker, the line or the answer; never the listener.
+      const v = !isObj(d) ? (f === "listener" ? undefined : d) : f === "speaker" || f === "listener" ? d[f] : (d[f] ?? d.answer);
+      if (typeof v === "string") one[f] = v;
+    }
+    if (scoreField(f, q.gold, { ...one, ...one.location }, known).label !== "correct") Object.assign(out, one);
+  }
+  return out;
 }
 
 /** The corpus records a question's evidence points at, inside its unit: `path` ends with the record's image, or `srt_index` is its order. */

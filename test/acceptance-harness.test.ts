@@ -14,7 +14,7 @@ import { corpusTexts, VERIFIER_CASES, VERIFIER_SUBJECTS, verifierInput } from ".
 import { fakeModel } from "../eval/acceptance/fake.js";
 import type { FakeModelOptions } from "../eval/acceptance/fake.js";
 import { main } from "../eval/acceptance/main.js";
-import { checkOut, OptionsError, REPO_ROOT } from "../eval/acceptance/options.js";
+import { checkOut, OptionsError, parseOptions, REPO_ROOT } from "../eval/acceptance/options.js";
 import { render } from "../eval/acceptance/report.js";
 import type { Results } from "../eval/acceptance/report.js";
 import { OpenAICompatDreamBackend } from "../src/dream/backends/index.js";
@@ -333,6 +333,10 @@ describe("options", () => {
       const r = await harness([...flags]);
       expect([r.code, r.requests.length]).toEqual([2, 0]);
       expect(r.err).toContain(msg);
+    }
+    // What was typed there may be a key: no letter of it is repeated.
+    for (const [flags, config] of [[["--abcsecret"], {}], [["abcsecret"], {}], [["--config", "c.json"], { abcsecret: "x" }]] as const) {
+      expect(() => parseOptions(["--stage", "smoke", "--max-usd", "1", ...flags], () => config)).toThrow(/^unknown (argument|config key) \(not shown[^"]*\)$/);
     }
     for (const price of ["--price-in", "--price-out", "--verifier-price-out"]) {
       const z = await harness(["--stage", "smoke", "--max-usd", "1", price, "0"]);

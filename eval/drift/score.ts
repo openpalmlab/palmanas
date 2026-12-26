@@ -53,6 +53,52 @@ export const normalize = (s: string): string =>
     .toLowerCase()
     .replace(/[\p{P}\p{S}\p{Z}\p{C}]+/gu, (run, at: number, all: string) => (/\p{N}$/u.test(all.slice(0, at)) && /^\p{N}/u.test(all.slice(at + run.length)) ? separator(run) : ""));
 
+/** A pause between two numbers: list marks, sentence ends, dots of omission or white space ("3! 2! 1!", "5、6"). */
+const PAUSE = /^(?:[、,;!?。]|\.{2,}| )+$/u;
+/** What may also group the digits of one number, before exactly three digits: 10,000 or 10 000 or 10.000. */
+const GROUPING = /^[,. ]$/;
+
+/**
+ * Two quoted lines, by what stands between their digits; the rest compares as `normalize` does. "same": equal, or
+ * with other pauses at the same places. "unsure": the same digits, but whether they are the same numbers is for a
+ * reader: 10,000 and 10000, 3! 2! 1! and 321, 5-6 and 5、6. "different": other words, or digits put together
+ * otherwise: 1.5 and 15, 1-11 and 11-1.
+ */
+export function sameLine(a: string, b: string): "same" | "unsure" | "different" {
+  const split = (s: string) => {
+    const chars: string[] = [];
+    const marks = new Map<number, string>();
+    for (const part of normalize(s).match(/[\p{P}\p{S}\p{Z}\p{C}]+|./gsu) ?? []) {
+      if (/^[\p{P}\p{S}\p{Z}\p{C}]/u.test(part)) marks.set(chars.length, part);
+      else chars.push(part);
+    }
+    const between = new Map<number, { mark: string; loose: boolean }>();
+    for (const [at, mark] of marks) {
+      let end = at + 1;
+      while (/^\p{N}$/u.test(chars[end] ?? "") && !marks.has(end)) end++;
+      const group = GROUPING.test(mark) && end - at === 3;
+      between.set(at, { mark: !group && PAUSE.test(mark) ? "pause" : mark, loose: group || PAUSE.test(mark) });
+    }
+    return { text: chars.join(""), chars, between };
+  };
+  const [x, y] = [split(a), split(b)];
+  if (x.text !== y.text) return "different";
+  let result: "same" | "unsure" = "same";
+  // Within one run of digits: a place only the first line parts, and a place only the second one does.
+  let [onlyX, onlyY] = [false, false];
+  for (let i = 1; i < x.chars.length; i++) {
+    if (!/\p{N}/u.test(x.chars[i] as string)) [onlyX, onlyY] = [false, false];
+    const [p, q] = [x.between.get(i), y.between.get(i)];
+    if (p?.mark === q?.mark) continue;
+    if ((p ?? q)?.loose === false && (p === undefined || q === undefined)) return "different";
+    onlyX ||= q === undefined;
+    onlyY ||= p === undefined;
+    if (onlyX && onlyY) return "different";
+    result = "unsure";
+  }
+  return result;
+}
+
 const HEDGE_HEAD = /^(?:(?:maybe|perhaps|possibly|probably|likely)\b|(?:可能|也许|大概|或许|应该|似乎|好像)就?是?)[\s:,，：]*/iu;
 const HEDGE_TAIL = /[\s(（]*(?:\b(?:maybe|perhaps|possibly|probably)\b|[?？])[)）\s.]*$/iu;
 /** "Maybe X" gives the value X. */
@@ -80,20 +126,25 @@ export function personOf(v: unknown, known: Known): string | undefined {
 }
 
 const BARE_PAGE = /^[\s#(]*(\d+)(?:\.(?:jpe?g|png|webp|gif|bmp|avif|tiff?))?[\s.)]*$/;
-/** A number marked as a page: img_045, page 45, p45, or 45 before the Chinese word for page or picture. */
-const MARKED_PAGE = /(?<!\p{L})(?:img|image|pages?|pg|p)[\s._#:-]*(\d+)|(\d+)\s*[页頁张張]/gu;
+/** A number marked as a page: img_045, page 45, page no. 45, p45, or 45 before the Chinese word for page or picture. */
+const MARKED_PAGE = /(?<!\p{L})(?:img|image|pages?|pg|p)(?:[\s.]*(?:number|num|no)(?!\p{L}))?[\s._#:-]*(\d+)|(\d+)\s*[页頁张張]/gu;
 const TILE = /^_\d+|(?<!\p{L})t(?:ile)?[\s._#:-]*\d+/gu;
+/** How many pages there are, which is not the page: "of 40", "(of 40)", "共40页". */
+const TOTAL = /[\s,(]*(?:(?<!\p{L})of\s*\d+(?![\d.]*\d|\s*-)|共\s*\d+\s*[页頁张張])\s*\)?/gu;
+/** A tile after a bare number: "12 (tile 3)", "12, t3". */
+const TILE_AFTER = /^([\s#(]*\d+)[\s,]*(?:\(\s*t(?:ile)?[\s._#:-]*\d+\s*\)|(?<=[\s,])t(?:ile)?[\s._#:-]*\d+)\s*$/;
 
 /**
  * The page number of an image or page reference: a bare number (`12`, `"012"`, `012.jpg`), or the number marked as
- * one (`img_045.jpg`, `page_0123`, `123 img_045 tile 01`). A tile may follow (`img_012_03`, `p02_t01`). Null for
- * anything else, such as several numbers without a marker, two pages or a range: never a guess.
+ * one (`img_045.jpg`, `page_0123`, `page no. 12`, `123 img_045 tile 01`). A tile may follow (`img_012_03`, `p02_t01`,
+ * `12 (tile 3)`), and so may the number of pages (`page 12 of 40`). Null for anything else, such as several numbers
+ * without a marker, two pages or a range: never a guess.
  */
 export function pageOf(v: unknown): number | null {
   if (typeof v === "number") return Number.isSafeInteger(v) && v >= 0 ? v : null;
   if (typeof v !== "string") return null;
-  const s = v.normalize("NFKC").toLowerCase().replace(DASHES, "-");
-  const bare = BARE_PAGE.exec(s);
+  const s = v.normalize("NFKC").toLowerCase().replace(DASHES, "-").replace(TOTAL, " ");
+  const bare = BARE_PAGE.exec(s.replace(TILE_AFTER, "$1"));
   if (bare !== null) return Number(bare[1]);
   const marked = [...s.matchAll(MARKED_PAGE)];
   const m = marked[0];
@@ -104,26 +155,32 @@ export function pageOf(v: unknown): number | null {
   return Number(m[1] ?? m[2]);
 }
 
-/** A chapter's words, and its numbers with what separates them; leading zeros dropped. `7b` is a number of its own. */
-function chapterKey(s: string): { all: string; words: string; numbers: string[] } {
-  const t = s.normalize("NFKC").toLowerCase().replace(DASHES, "-");
-  const numbers: string[] = [];
+/**
+ * Words around a number that only say "chapter", and the "unit" the memory items put before the name. Any other word
+ * (extra, part, 番外) names another chapter.
+ */
+const CHAPTER_WORDS = /(?<!\p{L})(?:(?:chapter|chap|ch|episode|ep|unit|number|no)[^\p{L}<]*)+(?=<)|^\s*unit\s+(?=\S)|第[^\p{L}<]*(?=<)|(?<=>)[^\p{L}<]*[话話章集回节節]/gu;
+
+/**
+ * A chapter as its words and its numbers in order, without the words that only say "chapter": the numbers with what
+ * separates them, leading zeros dropped. `7b` is a number of its own.
+ */
+function chapterKey(s: string): string {
+  const t = s.normalize("NFKC").toLowerCase().replace(DASHES, "-").replace(/[<>]/g, " ");
   const all = t.replace(/\d+(?:[a-z](?![a-z]))?(?:[^\p{L}\p{N}]+\d+(?:[a-z](?![a-z]))?)*/gu, (run) => {
     const n = run.replace(/\d+/g, (x) => x.replace(/^0+(?=\d)/, "")).replace(/[^\p{L}\p{N}]+/gu, separator);
-    numbers.push(n);
     return `<${n}>`;
   });
-  return { all: all.split(/(<[^>]*>)/).map((p, i) => (i % 2 === 1 ? p : normalize(p))).join(""), words: normalize(all.replace(/<[^>]*>/g, " ")), numbers };
+  return all.replace(CHAPTER_WORDS, "").split(/(<[^>]*>)/).map((p, i) => (i % 2 === 1 ? p : normalize(p))).join("");
 }
 
 /**
- * The same words and numbers, or the same number when one side is only a number and the other holds one ("7" and
- * "chapter 007", "1-11" and "chapter 1-11"). Separators count: 1-11 is neither 11-1 nor 1.11 nor 111.
+ * The same words and numbers ("7" and "chapter 007", "1-11" and "第1-11话"; not "7" and "extra 7"). Separators
+ * count: 1-11 is neither 11-1 nor 1.11 nor 111.
  */
 export function sameChapter(a: string, b: string): boolean {
   const [x, y] = [chapterKey(a), chapterKey(b)];
-  if (x.all === y.all) return x.all !== "" || a === b;
-  return (x.words === "" || y.words === "") && x.numbers.length === 1 && y.numbers.length === 1 && x.numbers[0] === y.numbers[0];
+  return x === y && (x !== "" || a === b);
 }
 
 /** Edit distance over code points divided by the reference's length, both normalized. */
@@ -184,10 +241,11 @@ export function scoreField(field: Field, gold: Gold, raw: Readonly<Record<string
   if (field === "line") {
     const said = typeof raw.line === "string" || typeof raw.line === "number" ? String(raw.line) : "";
     // The words as they are: a line may begin with "maybe" or be "I don't know". Only then, whether nothing was given.
-    if (normalize(said) === normalize(g)) return { label: "correct", cer: 0 };
+    const same = sameLine(g, said);
+    if (same === "same" && said !== "") return { label: "correct", cer: 0 };
     if (stated(said) === null) return { label: "missing" };
     const c = cer(g, said);
-    if (c <= NEAR_CER) return { label: "judge", cer: c };
+    if (same === "unsure" || c <= NEAR_CER) return { label: "judge", cer: c };
     const real = c <= DISTORTED_CER || known.lines.some((l) => cer(l, said) <= OTHER_LINE_CER);
     return { label: real ? "drifted" : "invented", cer: c };
   }

@@ -20,7 +20,7 @@ export interface Price {
 
 export const costOf = (p: Price, input: number, output: number): number => (input * p.inputPerMTok + output * p.outputPerMTok) / 1e6;
 
-export type Role = "dream" | "verifier";
+export type Role = "dream" | "verifier" | "answerer" | "judge";
 
 /** Statuses refused before any generation (bad request, auth, not found, too large, unprocessable, rate limit): counted 0. */
 export const NOT_BILLED: ReadonlySet<number> = new Set([400, 401, 403, 404, 413, 422, 429]);
